@@ -260,8 +260,9 @@ class _AdminShellState extends State<AdminShell> {
 
   Widget _statCard(String label, String value, IconData icon) {
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
         child: Row(
           children: <Widget>[
             CircleAvatar(
@@ -349,7 +350,7 @@ class _AdminShellState extends State<AdminShell> {
           physics: const NeverScrollableScrollPhysics(),
           crossAxisSpacing: 8,
           mainAxisSpacing: 8,
-          mainAxisExtent: 72,
+          mainAxisExtent: 64,
           children: <Widget>[
             _statCard('Sales today', money(store.todaySalesFor(branchFilter)),
                 Icons.payments),
@@ -1962,7 +1963,7 @@ class _AdminShellState extends State<AdminShell> {
           physics: const NeverScrollableScrollPhysics(),
           crossAxisSpacing: 8,
           mainAxisSpacing: 8,
-          mainAxisExtent: 72,
+          mainAxisExtent: 64,
           children: <Widget>[
             _statCard('Members', '${store.loyaltyAccounts.length}',
                 Icons.card_membership),
