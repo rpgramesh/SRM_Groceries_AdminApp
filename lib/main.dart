@@ -745,7 +745,7 @@ class _AdminShellState extends State<AdminShell> {
           ),
           Expanded(
             child: visible.isEmpty
-                ? const EmptyState(
+                ? EmptyState(
                     icon: Icons.inventory_2_outlined,
                     title: store.catalogLoading
                         ? 'Loading Firestore products'
