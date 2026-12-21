@@ -12,6 +12,7 @@ const Color kMuted = Color(0xFF6B7A70);
 ThemeData kisaanTheme() {
   final base = ThemeData(
     useMaterial3: true,
+    visualDensity: VisualDensity.compact,
     scaffoldBackgroundColor: kCream,
     colorScheme: ColorScheme.fromSeed(
       seedColor: kGreen,
@@ -59,7 +60,6 @@ ThemeData kisaanTheme() {
       showCheckmark: false,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-      visualDensity: VisualDensity.compact,
     ),
     inputDecorationTheme: InputDecorationTheme(
       isDense: true,
