@@ -1,0 +1,144 @@
+rules_version = '2';
+
+// Kisaan Foods - ONE merged rules file, identical in Customer and Admin apps.
+// Publish this once in the Kisaan Foods Firebase project (Firestore > Rules).
+// Do NOT publish the other restaurant project rules here, and do not reuse that project.
+//
+// Model:
+// - products / offers / store_settings: public read (shop window).
+//   Products and offers carry branchIds (cobblebank/delahey); products
+//   carry stockByBranch for per-branch stock and sold-out.
+//   store_settings has ONE document per branch:
+//   store_settings/cobblebank and store_settings/delahey.
+//   The old store_settings/main document is no longer used.
+// - orders: signed-in customers create and read their own orders
+//   (customerId == auth.uid). Guest pickup orders (customerId == "guest")
+//   may be created in the first release but cannot be read back by guests;
+//   staff read and update all orders for packing.
+// - staff/{uid}: role "manager" or "staff". Only staff write catalog,
+//   offers and settings, and update order status.
+// - stock_movements: staff-only stock history. Staff read and create;
+//   nobody updates or deletes, and customers have no access at all.
+// - loyalty_settings/main: public read (earn/redeem rules), staff write.
+// - loyalty_accounts/{uid}: customer reads/creates own account with a
+//   zero balance and may only deduct own points when redeeming
+//   (balance goes down, lifetime unchanged); staff read/update all
+//   accounts for earn on completed pickup, restore/reverse on cancel
+//   and manual adjustments with a reason.
+// - loyalty_transactions: customer reads own history and creates own
+//   redeem entries only; staff create earn/restore/reverse/adjust.
+//   Nobody updates or deletes history. Order-linked ids are
+//   deterministic (earn-/redeem-/restore-/reverse-<orderId>).
+// - pos_sales: staff-only POS terminal sales. Staff read/create a
+//   completed sale; only a manager updates (void/refund). Card
+//   payments are external EFTPOS records only, never card data.
+// - A manager creates staff documents manually in Firebase Console first.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isStaff() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['manager', 'staff'];
+    }
+
+    function isManager() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'manager';
+    }
+
+    match /products/{productId} {
+      allow read: if true;
+      allow create, update, delete: if isStaff();
+    }
+
+    match /offers/{offerId} {
+      allow read: if true;
+      allow create, update, delete: if isStaff();
+    }
+
+    match /store_settings/{docId} {
+      allow read: if true;
+      allow create, update, delete: if isStaff()
+        && docId in ['cobblebank', 'delahey'];
+    }
+
+    match /orders/{orderId} {
+      // Every v2 order is tagged with its pickup branch.
+      allow create: if request.resource.data.branchId in ['cobblebank', 'delahey']
+        && (request.resource.data.customerId == 'guest'
+        || (signedIn() && request.resource.data.customerId == request.auth.uid)
+        || isStaff());
+      allow read: if isStaff()
+        || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow update: if isStaff();
+      allow delete: if isManager();
+    }
+
+    match /stock_movements/{movementId} {
+      allow read: if isStaff();
+      allow create: if isStaff()
+        && request.resource.data.branchId in ['cobblebank', 'delahey'];
+      allow update, delete: if false;
+    }
+
+    match /loyalty_settings/{docId} {
+      allow read: if true;
+      allow create, update, delete: if isStaff() && docId == 'main';
+    }
+
+    match /loyalty_accounts/{uid} {
+      allow read: if isStaff()
+        || (signedIn() && request.auth.uid == uid);
+      // New member accounts always start at zero; points are only
+      // added by staff completing orders or adjusting with a reason.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.pointsBalance == 0
+        && request.resource.data.lifetimePoints == 0;
+      // Customer redeem: own balance may only go down, lifetime and
+      // identity fields unchanged. All other changes are staff-only.
+      allow update: if isStaff()
+        || (signedIn() && request.auth.uid == uid
+          && request.resource.data.pointsBalance
+            < resource.data.pointsBalance
+          && request.resource.data.pointsBalance >= 0
+          && request.resource.data.lifetimePoints
+            == resource.data.lifetimePoints
+          && request.resource.data.memberId == resource.data.memberId);
+      allow delete: if isManager();
+    }
+
+    match /loyalty_transactions/{txId} {
+      allow read: if isStaff()
+        || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if request.resource.data.branchId
+          in ['cobblebank', 'delahey']
+        && (isStaff()
+          || (signedIn()
+            && request.resource.data.customerId == request.auth.uid
+            && request.resource.data.type == 'redeem'
+            && request.resource.data.points < 0));
+      allow update, delete: if false;
+    }
+
+    match /pos_sales/{saleId} {
+      allow read: if isStaff();
+      allow create: if isStaff()
+        && request.resource.data.branchId in ['cobblebank', 'delahey']
+        && request.resource.data.status == 'completed';
+      allow update: if isManager();
+      allow delete: if false;
+    }
+
+    match /staff/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+      allow create, update, delete: if isManager();
+    }
+  }
+}

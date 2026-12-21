@@ -1,0 +1,1317 @@
+// Shared Kisaan Foods data contract.
+// This file is identical in the Customer and Admin apps. Both apps read and
+// write the same Firestore collections: products, orders, offers,
+// store_settings (one document per branch: cobblebank, delahey),
+// stock_movements (staff-only stock history), loyalty_accounts,
+// loyalty_transactions, loyalty_settings/main and staff
+// (document id = Firebase UID).
+//
+// Two branches, confirmed by Ramesh 2026-12-21. Branch facts below came
+// from public search/social listings and are still owner-to-confirm.
+
+const List<String> kCategories = <String>[
+  'Atta & Rice',
+  'Spices & Masala',
+  'Dairy & Fresh',
+  'Snacks & Biscuits',
+  'Frozen',
+  'Fresh Vegetables',
+  'Tea/Coffee & Drinks',
+  'Household',
+];
+
+const String kStoreName = 'Kisaan Foods';
+const String kTagline = 'Indian, Pakistani, Fiji and Sri Lankan products';
+
+class Branch {
+  const Branch({
+    required this.id,
+    required this.name,
+    required this.address,
+    required this.phone,
+    required this.openHour,
+    required this.closeHour,
+  });
+
+  final String id;
+  final String name;
+  final String address;
+  final String phone;
+  final int openHour;
+  final int closeHour;
+
+  String get hoursLabel =>
+      'Open daily ${hourLabel(openHour)} - ${hourLabel(closeHour)}';
+
+  static String hourLabel(int hour) {
+    if (hour == 0) return '12:00 am';
+    if (hour == 12) return '12:00 pm';
+    if (hour < 12) return '$hour:00 am';
+    return '${hour - 12}:00 pm';
+  }
+}
+
+const Branch kCobblebank = Branch(
+  id: 'cobblebank',
+  name: 'Cobblebank',
+  address: '5/223 Bridge Road, Cobblebank VIC 3338',
+  phone: '0468 431 127',
+  openHour: 9,
+  closeHour: 21,
+);
+
+const Branch kDelahey = Branch(
+  id: 'delahey',
+  name: 'Delahey',
+  address: 'Shop 1/350 Taylors Rd, Delahey VIC 3037',
+  phone: '(03) 7300 6703',
+  openHour: 10,
+  closeHour: 21,
+);
+
+const List<Branch> kBranches = <Branch>[kCobblebank, kDelahey];
+const String kDefaultBranchId = 'cobblebank';
+const List<String> kAllBranchIds = <String>['cobblebank', 'delahey'];
+
+Branch branchById(String? id) {
+  for (final branch in kBranches) {
+    if (branch.id == id) return branch;
+  }
+  return kCobblebank;
+}
+
+List<String> branchIdsFromMap(Map<String, dynamic> map) {
+  final raw = map['branchIds'];
+  if (raw is List) {
+    final ids = raw
+        .map((value) => value.toString())
+        .where((id) => kAllBranchIds.contains(id))
+        .toList();
+    if (ids.isNotEmpty) return ids;
+  }
+  return List<String>.from(kAllBranchIds);
+}
+
+String branchNamesLabel(List<String> branchIds) {
+  if (branchIds.length >= kBranches.length) return 'Both branches';
+  return branchIds.map((id) => branchById(id).name).join(', ');
+}
+
+String money(double value) => 'A\$${value.toStringAsFixed(2)}';
+
+/// Normalised name for matching bill lines to existing products:
+/// lower case, punctuation removed, pack-size words kept.
+String normalizeProductName(String value) {
+  return value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim()
+      .replaceAll(RegExp(r'\s+'), ' ');
+}
+
+/// Suggested selling price from cost (cost x 1.3, rounded to nearest
+/// 5 cents). Admin must check it before importing - it is a suggestion,
+/// never applied silently to an existing product.
+double suggestedSellingPrice(double costPrice) {
+  if (costPrice <= 0) return 0;
+  final raw = costPrice * 1.3;
+  return (raw * 20).round() / 20;
+}
+
+/// Stock at or below this (but above zero) is shown as Low stock in
+/// Admin and as "Only X left" in the Customer app.
+const int kLowStockThreshold = 5;
+
+/// Reasons Admin can pick when setting stock by hand.
+const List<String> kStockReasons = <String>[
+  'Stock received',
+  'Correction',
+  'Damaged or expired',
+  'Manual',
+];
+
+class Product {
+  Product({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.unit,
+    required this.price,
+    this.oldPrice,
+    Map<String, int>? stockByBranch,
+    List<String>? branchIds,
+    this.isAvailable = true,
+    this.isSample = false,
+    this.emoji = '🛒',
+    this.barcode,
+    this.costPrice,
+  })  : stockByBranch = stockByBranch ??
+            <String, int>{'cobblebank': 20, 'delahey': 20},
+        branchIds = branchIds ?? List<String>.from(kAllBranchIds);
+
+  final String id;
+  String name;
+  String category;
+  String unit;
+  double price;
+  double? oldPrice;
+
+  /// Real per-branch stock. Sold out is worked out per branch, so an item
+  /// can be sold out at Delahey and still available at Cobblebank.
+  Map<String, int> stockByBranch;
+
+  /// Branches where this product is sold. Default: both branches.
+  List<String> branchIds;
+  bool isAvailable;
+  final bool isSample;
+  String emoji;
+
+  /// Product barcode (EAN/UPC or internal code), set by Admin scan or
+  /// bill import. Null until the real barcode is known.
+  String? barcode;
+
+  /// Last supplier cost price from a bill import. Admin-only working
+  /// figure; never shown to customers.
+  double? costPrice;
+
+  int stockAt(String branchId) => stockByBranch[branchId] ?? 0;
+
+  int get totalStock =>
+      stockByBranch.values.fold(0, (sum, value) => sum + value);
+
+  bool availableAt(String branchId) => branchIds.contains(branchId);
+
+  bool soldOutAt(String branchId) =>
+      !isAvailable || !availableAt(branchId) || stockAt(branchId) <= 0;
+
+  bool lowAt(String branchId) =>
+      availableAt(branchId) &&
+      stockAt(branchId) > 0 &&
+      stockAt(branchId) <= kLowStockThreshold;
+
+  /// 'Out of stock', 'Low stock' or 'In stock' for one branch.
+  String stockStatusAt(String branchId) {
+    if (!availableAt(branchId)) return 'Not sold here';
+    if (stockAt(branchId) <= 0) return 'Out of stock';
+    if (lowAt(branchId)) return 'Low stock';
+    return 'In stock';
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'name': name,
+        'category': category,
+        'unit': unit,
+        'price': price,
+        'oldPrice': oldPrice,
+        'stockByBranch': stockByBranch,
+        // Legacy shared total, kept for older readers only.
+        'stock': totalStock,
+        'branchIds': branchIds,
+        'isAvailable': isAvailable,
+        'isSample': isSample,
+        'emoji': emoji,
+        'barcode': barcode,
+        'costPrice': costPrice,
+      };
+
+  factory Product.fromMap(String id, Map<String, dynamic> map) {
+    final stockByBranch = <String, int>{};
+    final rawStock = map['stockByBranch'];
+    if (rawStock is Map) {
+      for (final branchId in kAllBranchIds) {
+        stockByBranch[branchId] =
+            (rawStock[branchId] as num?)?.toInt() ?? 0;
+      }
+    } else {
+      // Old v1 documents had one shared stock number. Apply it to both
+      // branches until Admin sets real per-branch stock.
+      final shared = (map['stock'] as num?)?.toInt() ?? 0;
+      for (final branchId in kAllBranchIds) {
+        stockByBranch[branchId] = shared;
+      }
+    }
+    return Product(
+      id: id,
+      name: (map['name'] ?? 'Product').toString(),
+      category: (map['category'] ?? kCategories.first).toString(),
+      unit: (map['unit'] ?? '').toString(),
+      price: (map['price'] as num?)?.toDouble() ?? 0,
+      oldPrice: (map['oldPrice'] as num?)?.toDouble(),
+      stockByBranch: stockByBranch,
+      branchIds: branchIdsFromMap(map),
+      isAvailable: map['isAvailable'] != false,
+      isSample: map['isSample'] == true,
+      emoji: (map['emoji'] ?? '🛒').toString(),
+      barcode: map['barcode']?.toString(),
+      costPrice: (map['costPrice'] as num?)?.toDouble(),
+    );
+  }
+
+  Product copy() => Product.fromMap(id, toMap());
+}
+
+class OrderItem {
+  OrderItem({
+    required this.productId,
+    required this.name,
+    required this.unit,
+    required this.price,
+    required this.qty,
+  });
+
+  final String productId;
+  final String name;
+  final String unit;
+  final double price;
+  int qty;
+
+  double get lineTotal => price * qty;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'productId': productId,
+        'name': name,
+        'unit': unit,
+        'price': price,
+        'qty': qty,
+      };
+
+  factory OrderItem.fromMap(Map<String, dynamic> map) {
+    return OrderItem(
+      productId: (map['productId'] ?? '').toString(),
+      name: (map['name'] ?? 'Item').toString(),
+      unit: (map['unit'] ?? '').toString(),
+      price: (map['price'] as num?)?.toDouble() ?? 0,
+      qty: (map['qty'] as num?)?.toInt() ?? 1,
+    );
+  }
+}
+
+/// Order status flow shared by both apps:
+/// new -> packing -> ready -> completed (or cancelled).
+/// Every order is tagged with the branch it must be picked up from.
+/// Orders saved before v2 have no branch and are treated as Cobblebank.
+class ShopOrder {
+  ShopOrder({
+    required this.id,
+    required this.pickupCode,
+    required this.customerName,
+    required this.customerPhone,
+    required this.customerId,
+    required this.items,
+    required this.total,
+    required this.pickupTime,
+    required this.createdAt,
+    this.branchId = kDefaultBranchId,
+    this.branchName = 'Cobblebank',
+    this.branchAddress = '5/223 Bridge Road, Cobblebank VIC 3338',
+    this.status = 'new',
+    this.paymentMethod = 'Pay at counter',
+    this.isSample = false,
+    this.subtotal,
+    this.memberId,
+    this.loyaltyDiscount = 0,
+    this.loyaltyPointsRedeemed = 0,
+    this.loyaltyPointsEarned = 0,
+    this.loyaltyRedeemApplied = false,
+    this.loyaltyRedeemRestored = false,
+    this.loyaltyEarnApplied = false,
+    this.loyaltyEarnReversed = false,
+    this.stockDeducted = false,
+    Map<String, int>? stockDeductedQty,
+  }) : stockDeductedQty = stockDeductedQty ?? <String, int>{};
+
+  final String id;
+  final String pickupCode;
+  final String customerName;
+  final String customerPhone;
+  final String customerId;
+  final List<OrderItem> items;
+  final double total;
+  final String pickupTime;
+  final DateTime createdAt;
+  final String branchId;
+  final String branchName;
+  final String branchAddress;
+  String status;
+  final String paymentMethod;
+  final bool isSample;
+
+  /// Items subtotal before loyalty discount. [total] is the amount
+  /// payable at the counter after any loyalty discount.
+  final double? subtotal;
+  final String? memberId;
+  final double loyaltyDiscount;
+  final int loyaltyPointsRedeemed;
+
+  /// Points for this order, credited ONCE when Admin completes pickup.
+  int loyaltyPointsEarned;
+
+  /// Redeemed points are deducted at order placement (so they cannot
+  /// be spent twice) and restored once if the order is cancelled.
+  bool loyaltyRedeemApplied;
+  bool loyaltyRedeemRestored;
+
+  /// Earned points are credited once on completion and reversed once
+  /// if a completed order is later cancelled.
+  bool loyaltyEarnApplied;
+  bool loyaltyEarnReversed;
+
+  double get itemsSubtotal => subtotal ?? total + loyaltyDiscount;
+
+  /// True once Admin completed this order and branch stock was deducted.
+  /// Guards against double deduction on repeated taps/status changes.
+  /// Cleared (with restock) if the order is cancelled after deduction.
+  bool stockDeducted;
+
+  /// Actual quantity deducted per productId. Can be less than ordered
+  /// when branch stock was insufficient, so a later restock only puts
+  /// back what was really taken.
+  Map<String, int> stockDeductedQty;
+
+  Branch get branch => branchById(branchId);
+
+  int get itemCount => items.fold(0, (sum, item) => sum + item.qty);
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'pickupCode': pickupCode,
+        'customerName': customerName,
+        'customerPhone': customerPhone,
+        'customerId': customerId,
+        'items': items.map((item) => item.toMap()).toList(),
+        'total': total,
+        'pickupTime': pickupTime,
+        'createdAt': createdAt.toIso8601String(),
+        'branchId': branchId,
+        'branchName': branchName,
+        'branchAddress': branchAddress,
+        'status': status,
+        'paymentMethod': paymentMethod,
+        'isSample': isSample,
+        'subtotal': itemsSubtotal,
+        'memberId': memberId,
+        'loyaltyDiscount': loyaltyDiscount,
+        'loyaltyPointsRedeemed': loyaltyPointsRedeemed,
+        'loyaltyPointsEarned': loyaltyPointsEarned,
+        'loyaltyRedeemApplied': loyaltyRedeemApplied,
+        'loyaltyRedeemRestored': loyaltyRedeemRestored,
+        'loyaltyEarnApplied': loyaltyEarnApplied,
+        'loyaltyEarnReversed': loyaltyEarnReversed,
+        'stockDeducted': stockDeducted,
+        'stockDeductedQty': stockDeductedQty,
+      };
+
+  factory ShopOrder.fromMap(String id, Map<String, dynamic> map) {
+    final rawItems = map['items'];
+    final items = <OrderItem>[];
+    if (rawItems is List) {
+      for (final raw in rawItems) {
+        if (raw is Map) {
+          items.add(OrderItem.fromMap(Map<String, dynamic>.from(raw)));
+        }
+      }
+    }
+    DateTime created;
+    final rawCreated = map['createdAt'];
+    if (rawCreated is String) {
+      created = DateTime.tryParse(rawCreated) ?? DateTime.now();
+    } else {
+      created = DateTime.now();
+    }
+    final branch = branchById(map['branchId']?.toString());
+    final deductedQty = <String, int>{};
+    final rawDeducted = map['stockDeductedQty'];
+    if (rawDeducted is Map) {
+      rawDeducted.forEach((key, value) {
+        deductedQty[key.toString()] = (value as num?)?.toInt() ?? 0;
+      });
+    }
+    return ShopOrder(
+      id: id,
+      pickupCode: (map['pickupCode'] ?? id).toString(),
+      customerName: (map['customerName'] ?? 'Customer').toString(),
+      customerPhone: (map['customerPhone'] ?? '').toString(),
+      customerId: (map['customerId'] ?? 'guest').toString(),
+      items: items,
+      total: (map['total'] as num?)?.toDouble() ?? 0,
+      pickupTime: (map['pickupTime'] ?? '').toString(),
+      createdAt: created,
+      branchId: branch.id,
+      branchName: (map['branchName'] ?? branch.name).toString(),
+      branchAddress: (map['branchAddress'] ?? branch.address).toString(),
+      status: (map['status'] ?? 'new').toString(),
+      paymentMethod: (map['paymentMethod'] ?? 'Pay at counter').toString(),
+      isSample: map['isSample'] == true,
+      subtotal: (map['subtotal'] as num?)?.toDouble(),
+      memberId: map['memberId']?.toString(),
+      loyaltyDiscount: (map['loyaltyDiscount'] as num?)?.toDouble() ?? 0,
+      loyaltyPointsRedeemed:
+          (map['loyaltyPointsRedeemed'] as num?)?.toInt() ?? 0,
+      loyaltyPointsEarned:
+          (map['loyaltyPointsEarned'] as num?)?.toInt() ?? 0,
+      loyaltyRedeemApplied: map['loyaltyRedeemApplied'] == true,
+      loyaltyRedeemRestored: map['loyaltyRedeemRestored'] == true,
+      loyaltyEarnApplied: map['loyaltyEarnApplied'] == true,
+      loyaltyEarnReversed: map['loyaltyEarnReversed'] == true,
+      stockDeducted: map['stockDeducted'] == true,
+      stockDeductedQty: deductedQty,
+    );
+  }
+}
+
+class Offer {
+  Offer({
+    required this.id,
+    required this.title,
+    required this.detail,
+    List<String>? branchIds,
+    this.isActive = true,
+    this.isSample = false,
+  }) : branchIds = branchIds ?? List<String>.from(kAllBranchIds);
+
+  final String id;
+  String title;
+  String detail;
+
+  /// Branches where this offer runs. Default: both branches.
+  List<String> branchIds;
+  bool isActive;
+  final bool isSample;
+
+  bool activeAt(String branchId) => isActive && branchIds.contains(branchId);
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'title': title,
+        'detail': detail,
+        'branchIds': branchIds,
+        'isActive': isActive,
+        'isSample': isSample,
+      };
+
+  factory Offer.fromMap(String id, Map<String, dynamic> map) {
+    return Offer(
+      id: id,
+      title: (map['title'] ?? 'Offer').toString(),
+      detail: (map['detail'] ?? '').toString(),
+      branchIds: branchIdsFromMap(map),
+      isActive: map['isActive'] != false,
+      isSample: map['isSample'] == true,
+    );
+  }
+}
+
+/// Settings for ONE branch. Firestore: store_settings/cobblebank and
+/// store_settings/delahey. The old single store_settings/main doc is
+/// no longer read.
+class StoreSettings {
+  StoreSettings({
+    this.branchId = kDefaultBranchId,
+    this.isOpen = true,
+    this.prepMinutes = 30,
+    this.announcement = '',
+    int? openHour,
+    int? closeHour,
+  })  : openHour = openHour ?? branchById(branchId).openHour,
+        closeHour = closeHour ?? branchById(branchId).closeHour;
+
+  factory StoreSettings.forBranch(String branchId) =>
+      StoreSettings(branchId: branchId);
+
+  final String branchId;
+  bool isOpen;
+  int prepMinutes;
+  String announcement;
+  int openHour;
+  int closeHour;
+
+  Branch get branch => branchById(branchId);
+
+  bool get openNow {
+    if (!isOpen) return false;
+    final hour = DateTime.now().hour;
+    return hour >= openHour && hour < closeHour;
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'branchId': branchId,
+        'isOpen': isOpen,
+        'prepMinutes': prepMinutes,
+        'announcement': announcement,
+        'openHour': openHour,
+        'closeHour': closeHour,
+      };
+
+  factory StoreSettings.fromMap(String branchId, Map<String, dynamic> map) {
+    final branch = branchById(branchId);
+    return StoreSettings(
+      branchId: branch.id,
+      isOpen: map['isOpen'] != false,
+      prepMinutes: (map['prepMinutes'] as num?)?.toInt() ?? 30,
+      announcement: (map['announcement'] ?? '').toString(),
+      openHour: (map['openHour'] as num?)?.toInt() ?? branch.openHour,
+      closeHour: (map['closeHour'] as num?)?.toInt() ?? branch.closeHour,
+    );
+  }
+}
+
+/// One stock change, for the Admin stock history.
+/// Firestore: stock_movements/{id}, staff read/create only, never
+/// updated or deleted (see firestore.rules). Customers cannot read it.
+class StockMovement {
+  StockMovement({
+    required this.id,
+    required this.productId,
+    required this.productName,
+    required this.branchId,
+    required this.change,
+    required this.newStock,
+    required this.reason,
+    required this.createdAt,
+    this.orderId,
+    this.note,
+    this.createdBy,
+    this.isSample = false,
+  });
+
+  final String id;
+  final String productId;
+  final String productName;
+  final String branchId;
+
+  /// Signed change: +5 received, -2 sold on a completed order.
+  final int change;
+
+  /// Branch stock after this change. Never below zero.
+  final int newStock;
+  final String reason;
+  final String? orderId;
+  final String? note;
+  final DateTime createdAt;
+  final String? createdBy;
+  final bool isSample;
+
+  String get branchName => branchById(branchId).name;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'productId': productId,
+        'productName': productName,
+        'branchId': branchId,
+        'change': change,
+        'newStock': newStock,
+        'reason': reason,
+        'orderId': orderId,
+        'note': note,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+        'createdBy': createdBy,
+        'isSample': isSample,
+      };
+
+  factory StockMovement.fromMap(String id, Map<String, dynamic> map) {
+    DateTime created;
+    final rawCreated = map['createdAt'];
+    if (rawCreated is String) {
+      created = DateTime.tryParse(rawCreated) ?? DateTime.now();
+    } else {
+      created = DateTime.now();
+    }
+    return StockMovement(
+      id: id,
+      productId: (map['productId'] ?? '').toString(),
+      productName: (map['productName'] ?? 'Product').toString(),
+      branchId: branchById(map['branchId']?.toString()).id,
+      change: (map['change'] as num?)?.toInt() ?? 0,
+      newStock: (map['newStock'] as num?)?.toInt() ?? 0,
+      reason: (map['reason'] ?? 'Manual').toString(),
+      orderId: map['orderId']?.toString(),
+      note: map['note']?.toString(),
+      createdAt: created,
+      createdBy: map['createdBy']?.toString(),
+      isSample: map['isSample'] == true,
+    );
+  }
+}
+
+/// Default settings for both branches, used in sample mode and as the
+/// fallback until Firestore store_settings documents exist.
+Map<String, StoreSettings> defaultBranchSettings() {
+  return <String, StoreSettings>{
+    for (final branch in kBranches)
+      branch.id: StoreSettings.forBranch(branch.id),
+  };
+}
+
+/// Loyalty program settings. Firestore: loyalty_settings/main
+/// (public read, staff write). Defaults: earn 1 point per A$1 paid,
+/// redeem 200 points = A$10, minimum redeem 200 points, loyalty
+/// discount capped at 50% of the cart so an order always has a
+/// counter payment and points cannot wipe out a whole basket.
+class LoyaltySettings {
+  LoyaltySettings({
+    this.isEnabled = true,
+    this.earnPointsPerDollar = 1,
+    this.redeemPoints = 200,
+    this.redeemValue = 10,
+    this.minimumRedeemPoints = 200,
+    this.maximumRedeemPercent = 50,
+    this.silverLifetimePoints = 500,
+    this.goldLifetimePoints = 1500,
+  });
+
+  bool isEnabled;
+  double earnPointsPerDollar;
+  int redeemPoints;
+  double redeemValue;
+  int minimumRedeemPoints;
+  int maximumRedeemPercent;
+  int silverLifetimePoints;
+  int goldLifetimePoints;
+
+  String get earnLabel => earnPointsPerDollar ==
+          earnPointsPerDollar.roundToDouble()
+      ? '${earnPointsPerDollar.toInt()}'
+      : '$earnPointsPerDollar';
+
+  /// Whole points earned for an amount actually paid (after discount).
+  int pointsForAmount(double paid) {
+    if (!isEnabled || paid <= 0) return 0;
+    return (paid * earnPointsPerDollar).floor();
+  }
+
+  double discountForPoints(int points) {
+    if (redeemPoints <= 0 || points <= 0) return 0;
+    return points / redeemPoints * redeemValue;
+  }
+
+  /// Largest redeemable block for a cart: whole redeem blocks only,
+  /// at least the minimum, never above the balance, and the discount
+  /// never above maximumRedeemPercent of the cart (or the cart total).
+  int maxRedeemPoints({required int balance, required double cartTotal}) {
+    if (!isEnabled || redeemPoints <= 0 || redeemValue <= 0) return 0;
+    if (balance < minimumRedeemPoints || cartTotal <= 0) return 0;
+    final capValue = cartTotal * maximumRedeemPercent / 100;
+    final byValue = (capValue / redeemValue).floor() * redeemPoints;
+    final byBalance = (balance ~/ redeemPoints) * redeemPoints;
+    final maxPoints = byValue < byBalance ? byValue : byBalance;
+    return maxPoints >= minimumRedeemPoints ? maxPoints : 0;
+  }
+
+  String tierForLifetime(int lifetimePoints) {
+    if (lifetimePoints >= goldLifetimePoints) return 'Gold';
+    if (lifetimePoints >= silverLifetimePoints) return 'Silver';
+    return 'Bronze';
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'isEnabled': isEnabled,
+        'earnPointsPerDollar': earnPointsPerDollar,
+        'redeemPoints': redeemPoints,
+        'redeemValue': redeemValue,
+        'minimumRedeemPoints': minimumRedeemPoints,
+        'maximumRedeemPercent': maximumRedeemPercent,
+        'silverLifetimePoints': silverLifetimePoints,
+        'goldLifetimePoints': goldLifetimePoints,
+      };
+
+  factory LoyaltySettings.fromMap(Map<String, dynamic> map) {
+    return LoyaltySettings(
+      isEnabled: map['isEnabled'] != false,
+      earnPointsPerDollar:
+          (map['earnPointsPerDollar'] as num?)?.toDouble() ?? 1,
+      redeemPoints: (map['redeemPoints'] as num?)?.toInt() ?? 200,
+      redeemValue: (map['redeemValue'] as num?)?.toDouble() ?? 10,
+      minimumRedeemPoints:
+          (map['minimumRedeemPoints'] as num?)?.toInt() ?? 200,
+      maximumRedeemPercent:
+          (map['maximumRedeemPercent'] as num?)?.toInt() ?? 50,
+      silverLifetimePoints:
+          (map['silverLifetimePoints'] as num?)?.toInt() ?? 500,
+      goldLifetimePoints:
+          (map['goldLifetimePoints'] as num?)?.toInt() ?? 1500,
+    );
+  }
+}
+
+/// One member loyalty account. Firestore: loyalty_accounts/{customerId}
+/// where customerId is the Firebase UID for real members.
+class LoyaltyAccount {
+  LoyaltyAccount({
+    required this.customerId,
+    required this.memberId,
+    required this.name,
+    this.email = '',
+    this.phone = '',
+    this.homeBranchId = kDefaultBranchId,
+    this.pointsBalance = 0,
+    this.lifetimePoints = 0,
+    this.isSample = false,
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? DateTime.now();
+
+  final String customerId;
+
+  /// Human member card number shown on the card / QR-like code,
+  /// e.g. KF-M-1001. Staff can type it if scanning is unavailable.
+  final String memberId;
+  String name;
+  String email;
+  String phone;
+  String homeBranchId;
+  int pointsBalance;
+
+  /// All points ever earned (plus positive adjustments). Drives tier;
+  /// redeeming does not reduce lifetime points or tier.
+  int lifetimePoints;
+  final bool isSample;
+  DateTime updatedAt;
+
+  String tier(LoyaltySettings settings) =>
+      settings.tierForLifetime(lifetimePoints);
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'memberId': memberId,
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'homeBranchId': homeBranchId,
+        'pointsBalance': pointsBalance,
+        'lifetimePoints': lifetimePoints,
+        'isSample': isSample,
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
+      };
+
+  factory LoyaltyAccount.fromMap(String customerId, Map<String, dynamic> map) {
+    final rawUpdated = map['updatedAt'];
+    return LoyaltyAccount(
+      customerId: customerId,
+      memberId: (map['memberId'] ?? 'KF-M-$customerId').toString(),
+      name: (map['name'] ?? 'Member').toString(),
+      email: (map['email'] ?? '').toString(),
+      phone: (map['phone'] ?? '').toString(),
+      homeBranchId: branchById(map['homeBranchId']?.toString()).id,
+      pointsBalance: (map['pointsBalance'] as num?)?.toInt() ?? 0,
+      lifetimePoints: (map['lifetimePoints'] as num?)?.toInt() ?? 0,
+      isSample: map['isSample'] == true,
+      updatedAt: rawUpdated is String
+          ? DateTime.tryParse(rawUpdated) ?? DateTime.now()
+          : DateTime.now(),
+    );
+  }
+}
+
+/// One loyalty points movement. Firestore: loyalty_transactions/{id}.
+/// Order-linked entries use deterministic ids (earn-<orderId>,
+/// redeem-<orderId>, restore-<orderId>, reverse-<orderId>) so the
+/// same order can never earn or redeem twice. Every entry is tagged
+/// with the branch where it happened. Entries are never edited.
+class LoyaltyTransaction {
+  LoyaltyTransaction({
+    required this.id,
+    required this.customerId,
+    required this.memberId,
+    required this.type,
+    required this.points,
+    required this.balanceAfter,
+    required this.branchId,
+    required this.reason,
+    required this.createdAt,
+    this.orderId,
+    this.createdBy,
+    this.isSample = false,
+  });
+
+  final String id;
+  final String customerId;
+  final String memberId;
+
+  /// earn | redeem | adjust | restore | reverse
+  final String type;
+
+  /// Signed points: positive adds, negative deducts.
+  final int points;
+  final int balanceAfter;
+  final String branchId;
+  final String reason;
+  final String? orderId;
+  final DateTime createdAt;
+  final String? createdBy;
+  final bool isSample;
+
+  String get branchName => branchById(branchId).name;
+
+  String get typeLabel {
+    switch (type) {
+      case 'earn':
+        return 'Earned';
+      case 'redeem':
+        return 'Redeemed';
+      case 'restore':
+        return 'Restored';
+      case 'reverse':
+        return 'Reversed';
+      default:
+        return 'Adjustment';
+    }
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'customerId': customerId,
+        'memberId': memberId,
+        'type': type,
+        'points': points,
+        'balanceAfter': balanceAfter,
+        'branchId': branchId,
+        'reason': reason,
+        'orderId': orderId,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+        'createdBy': createdBy,
+        'isSample': isSample,
+      };
+
+  factory LoyaltyTransaction.fromMap(
+      String id, Map<String, dynamic> map) {
+    final rawCreated = map['createdAt'];
+    return LoyaltyTransaction(
+      id: id,
+      customerId: (map['customerId'] ?? '').toString(),
+      memberId: (map['memberId'] ?? '').toString(),
+      type: (map['type'] ?? 'adjust').toString(),
+      points: (map['points'] as num?)?.toInt() ?? 0,
+      balanceAfter: (map['balanceAfter'] as num?)?.toInt() ?? 0,
+      branchId: branchById(map['branchId']?.toString()).id,
+      reason: (map['reason'] ?? '').toString(),
+      orderId: map['orderId']?.toString(),
+      createdAt: rawCreated is String
+          ? DateTime.tryParse(rawCreated) ?? DateTime.now()
+          : DateTime.now(),
+      createdBy: map['createdBy']?.toString(),
+      isSample: map['isSample'] == true,
+    );
+  }
+}
+
+/// ---- POS terminal (v7, Admin app) ----
+/// Firestore: pos_sales/{id}, staff only. A completed POS sale is a
+/// paid in-store sale record (separate from pickup orders so packing
+/// flow and dashboard order counts are not polluted). EFTPOS, Zeller
+/// and Square are external-terminal records until the merchant API is
+/// connected server-side: the app never taps/reads bank cards and it
+/// never marks an API charge successful by itself.
+
+double posRoundMoney(double value) => (value * 100).round() / 100;
+
+/// Change due for cash tendered against an amount owing.
+double posChangeDue({required double owing, required double tendered}) {
+  final change = tendered - owing;
+  return change <= 0 ? 0 : posRoundMoney(change);
+}
+
+/// True when payments cover the total (1 cent tolerance).
+bool posPaymentsCover(double total, List<PosPayment> payments) {
+  final paid = payments
+      .where((payment) => payment.isApproved)
+      .fold(0.0, (sum, payment) => sum + payment.amount);
+  return paid + 0.001 >= total;
+}
+
+/// Payment providers available at the POS. IDs are stored in
+/// pos_sales payments; labels are shown to staff/customers.
+const Map<String, String> kPosPaymentProviders = <String, String>{
+  'cash': 'Cash',
+  'external_eftpos': 'External EFTPOS',
+  'zeller': 'Zeller',
+  'square': 'Square',
+  'bank_transfer': 'Bank transfer',
+  'other': 'Other',
+};
+
+String posProviderLabel(String provider) =>
+    kPosPaymentProviders[provider] ??
+    (provider == 'card_external' ? 'External EFTPOS' : provider);
+
+String posNormaliseProvider(String? value) {
+  final provider = (value ?? 'cash').trim();
+  if (provider == 'card_external' || provider == 'card') {
+    return 'external_eftpos';
+  }
+  return kPosPaymentProviders.containsKey(provider) ? provider : 'other';
+}
+
+/// Mask a terminal reference/auth code for receipts: keep last 4 only.
+String posMaskReference(String? value) {
+  final clean = (value ?? '').trim();
+  if (clean.isEmpty) return '';
+  if (clean.length <= 4) return '****';
+  return '****${clean.substring(clean.length - 4)}';
+}
+
+/// Totals by provider for approved payments in completed/refunded
+/// sales supplied by the caller. Keys use normalised provider IDs.
+Map<String, double> posProviderTotals(Iterable<PosSale> sales) {
+  final totals = <String, double>{};
+  for (final sale in sales) {
+    for (final payment in sale.payments.where((item) => item.isApproved)) {
+      totals[payment.provider] =
+          posRoundMoney((totals[payment.provider] ?? 0) + payment.amount);
+    }
+  }
+  return totals;
+}
+
+/// Per-device POS provider setting. Credentials are deliberately not
+/// stored here: Square/Zeller API keys and OAuth tokens belong on a
+/// server, never in the Flutter app or Firestore client documents.
+class PosProviderConfig {
+  PosProviderConfig({
+    required this.provider,
+    this.enabled = true,
+    this.terminalName = '',
+    this.integrationMode = 'manual_external',
+  });
+
+  final String provider;
+  bool enabled;
+  String terminalName;
+
+  /// manual_external | api_setup_required | api_connected
+  /// v7 only creates manual_external records. api_connected is reserved
+  /// for a future server integration and is never set by the client.
+  String integrationMode;
+
+  String get label => posProviderLabel(provider);
+  bool get needsMerchantSetup =>
+      provider == 'zeller' || provider == 'square';
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'provider': provider,
+        'enabled': enabled,
+        'terminalName': terminalName,
+        'integrationMode': integrationMode,
+      };
+
+  factory PosProviderConfig.fromMap(Map<String, dynamic> map) =>
+      PosProviderConfig(
+        provider: posNormaliseProvider(map['provider']?.toString()),
+        enabled: map['enabled'] != false,
+        terminalName: (map['terminalName'] ?? '').toString(),
+        integrationMode:
+            (map['integrationMode'] ?? 'manual_external').toString(),
+      );
+}
+
+List<PosProviderConfig> defaultPosProviderConfigs() =>
+    <PosProviderConfig>[
+      PosProviderConfig(provider: 'cash', terminalName: 'Cash drawer'),
+      PosProviderConfig(
+        provider: 'external_eftpos',
+        terminalName: 'Counter EFTPOS',
+      ),
+      PosProviderConfig(provider: 'zeller', terminalName: 'Zeller Terminal'),
+      PosProviderConfig(provider: 'square', terminalName: 'Square Terminal'),
+      PosProviderConfig(provider: 'bank_transfer', terminalName: 'Bank account'),
+      PosProviderConfig(provider: 'other', terminalName: 'Other method'),
+    ];
+
+class PosSaleItem {
+  PosSaleItem({
+    this.productId,
+    required this.name,
+    required this.unit,
+    required this.unitPrice,
+    required this.qty,
+    this.isWeighed = false,
+    this.isManual = false,
+  });
+
+  /// Null for weighed/manual lines with no catalog product.
+  final String? productId;
+  final String name;
+  final String unit;
+  final double unitPrice;
+
+  /// Whole units, or kilograms for weighed lines (e.g. 0.75).
+  double qty;
+  final bool isWeighed;
+  final bool isManual;
+
+  double get lineTotal => posRoundMoney(unitPrice * qty);
+
+  String get qtyLabel {
+    if (isWeighed) return '${qty.toStringAsFixed(3)} kg';
+    return qty == qty.roundToDouble() ? '${qty.toInt()}' : '$qty';
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'productId': productId,
+        'name': name,
+        'unit': unit,
+        'unitPrice': unitPrice,
+        'qty': qty,
+        'isWeighed': isWeighed,
+        'isManual': isManual,
+      };
+
+  factory PosSaleItem.fromMap(Map<String, dynamic> map) => PosSaleItem(
+        productId: map['productId']?.toString(),
+        name: (map['name'] ?? 'Item').toString(),
+        unit: (map['unit'] ?? '').toString(),
+        unitPrice: (map['unitPrice'] as num?)?.toDouble() ?? 0,
+        qty: (map['qty'] as num?)?.toDouble() ?? 1,
+        isWeighed: map['isWeighed'] == true,
+        isManual: map['isManual'] == true,
+      );
+}
+
+class PosPayment {
+  PosPayment({
+    required String method,
+    required this.amount,
+    this.tendered,
+    this.reference,
+    this.authCode,
+    this.status = 'approved',
+    this.terminalName,
+    this.integrationMode = 'manual_external',
+    this.attempts = 1,
+  }) : method = posNormaliseProvider(method);
+
+  /// cash | external_eftpos | zeller | square | bank_transfer | other
+  /// Legacy card_external is normalised to external_eftpos.
+  final String method;
+
+  String get provider => method;
+
+  /// Amount applied to the sale total (change already excluded).
+  final double amount;
+
+  /// Cash handed over, when method is cash.
+  final double? tendered;
+
+  /// Terminal/bank receipt reference. Receipts show it masked.
+  final String? reference;
+
+  /// Terminal authorisation code, when supplied. Receipts mask it.
+  final String? authCode;
+
+  /// approved | declined | pending | cancelled
+  final String status;
+  final String? terminalName;
+
+  /// manual_external until a merchant API is connected server-side.
+  final String integrationMode;
+  final int attempts;
+
+  bool get isApproved => status == 'approved';
+  bool get isCash => method == 'cash';
+  String get maskedReference => posMaskReference(reference);
+  String get maskedAuthCode => posMaskReference(authCode);
+
+  double get change => tendered == null
+      ? 0
+      : posChangeDue(owing: amount, tendered: tendered!);
+
+  String get methodLabel => posProviderLabel(method);
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'method': method,
+        'provider': provider,
+        'amount': amount,
+        'tendered': tendered,
+        'reference': reference,
+        'authCode': authCode,
+        'status': status,
+        'terminalName': terminalName,
+        'integrationMode': integrationMode,
+        'attempts': attempts,
+      };
+
+  factory PosPayment.fromMap(Map<String, dynamic> map) => PosPayment(
+        method: posNormaliseProvider(
+          (map['provider'] ?? map['method'])?.toString(),
+        ),
+        amount: (map['amount'] as num?)?.toDouble() ?? 0,
+        tendered: (map['tendered'] as num?)?.toDouble(),
+        reference: map['reference']?.toString(),
+        authCode: map['authCode']?.toString(),
+        status: (map['status'] ?? 'approved').toString(),
+        terminalName: map['terminalName']?.toString(),
+        integrationMode:
+            (map['integrationMode'] ?? 'manual_external').toString(),
+        attempts: (map['attempts'] as num?)?.toInt() ?? 1,
+      );
+}
+
+class PosSale {
+  PosSale({
+    required this.id,
+    required this.receiptNo,
+    required this.branchId,
+    required this.items,
+    required this.subtotal,
+    required this.discountAmount,
+    required this.loyaltyDiscount,
+    required this.total,
+    required this.payments,
+    required this.createdAt,
+    this.status = 'completed',
+    this.customerId,
+    this.memberId,
+    this.memberName,
+    this.loyaltyPointsRedeemed = 0,
+    this.loyaltyPointsEarned = 0,
+    this.loyaltyRedeemApplied = false,
+    this.loyaltyRedeemRestored = false,
+    this.loyaltyEarnApplied = false,
+    this.loyaltyEarnReversed = false,
+    this.stockDeducted = false,
+    Map<String, int>? stockDeductedQty,
+    this.cashier,
+    this.isSample = false,
+    this.isOffline = false,
+    this.voidReason,
+    this.voidedBy,
+    this.voidedAt,
+  }) : stockDeductedQty = stockDeductedQty ?? <String, int>{};
+
+  final String id;
+  final String receiptNo;
+  final String branchId;
+  final List<PosSaleItem> items;
+  final double subtotal;
+  final double discountAmount;
+  final double loyaltyDiscount;
+  final double total;
+  final List<PosPayment> payments;
+  final DateTime createdAt;
+
+  /// completed | voided | refunded
+  String status;
+  final String? customerId;
+  final String? memberId;
+  final String? memberName;
+  int loyaltyPointsRedeemed;
+  int loyaltyPointsEarned;
+  bool loyaltyRedeemApplied;
+  bool loyaltyRedeemRestored;
+  bool loyaltyEarnApplied;
+  bool loyaltyEarnReversed;
+  bool stockDeducted;
+  Map<String, int> stockDeductedQty;
+  final String? cashier;
+  final bool isSample;
+
+  /// Completed in sample/offline mode on this device only.
+  final bool isOffline;
+  String? voidReason;
+  String? voidedBy;
+  DateTime? voidedAt;
+
+  Branch get branch => branchById(branchId);
+  bool get isCompleted => status == 'completed';
+  double get cashPaid => payments
+      .where((payment) => payment.method == 'cash')
+      .fold(0.0, (sum, payment) => sum + payment.amount);
+  double get cardPaid => payments
+      .where((payment) => payment.method != 'cash' && payment.isApproved)
+      .fold(0.0, (sum, payment) => sum + payment.amount);
+  Map<String, double> get providerTotals => posProviderTotals(<PosSale>[this]);
+  double get changeGiven =>
+      payments.fold(0.0, (sum, payment) => sum + payment.change);
+  String get paymentLabel {
+    final methods = payments.map((payment) => payment.method).toSet();
+    if (methods.length > 1) return 'Split payment';
+    return payments.isEmpty ? '-' : payments.first.methodLabel;
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'receiptNo': receiptNo,
+        'branchId': branchId,
+        'items': items.map((item) => item.toMap()).toList(),
+        'subtotal': subtotal,
+        'discountAmount': discountAmount,
+        'loyaltyDiscount': loyaltyDiscount,
+        'total': total,
+        'payments': payments.map((payment) => payment.toMap()).toList(),
+        'createdAt': createdAt.toUtc().toIso8601String(),
+        'status': status,
+        'customerId': customerId,
+        'memberId': memberId,
+        'memberName': memberName,
+        'loyaltyPointsRedeemed': loyaltyPointsRedeemed,
+        'loyaltyPointsEarned': loyaltyPointsEarned,
+        'loyaltyRedeemApplied': loyaltyRedeemApplied,
+        'loyaltyRedeemRestored': loyaltyRedeemRestored,
+        'loyaltyEarnApplied': loyaltyEarnApplied,
+        'loyaltyEarnReversed': loyaltyEarnReversed,
+        'stockDeducted': stockDeducted,
+        'stockDeductedQty': stockDeductedQty,
+        'cashier': cashier,
+        'isSample': isSample,
+        'isOffline': isOffline,
+        'voidReason': voidReason,
+        'voidedBy': voidedBy,
+        'voidedAt': voidedAt?.toUtc().toIso8601String(),
+      };
+
+  factory PosSale.fromMap(String id, Map<String, dynamic> map) {
+    final items = <PosSaleItem>[];
+    final rawItems = map['items'];
+    if (rawItems is List) {
+      for (final raw in rawItems) {
+        if (raw is Map) {
+          items.add(PosSaleItem.fromMap(Map<String, dynamic>.from(raw)));
+        }
+      }
+    }
+    final payments = <PosPayment>[];
+    final rawPayments = map['payments'];
+    if (rawPayments is List) {
+      for (final raw in rawPayments) {
+        if (raw is Map) {
+          payments.add(PosPayment.fromMap(Map<String, dynamic>.from(raw)));
+        }
+      }
+    }
+    final deductedQty = <String, int>{};
+    final rawDeducted = map['stockDeductedQty'];
+    if (rawDeducted is Map) {
+      rawDeducted.forEach((key, value) {
+        deductedQty[key.toString()] = (value as num?)?.toInt() ?? 0;
+      });
+    }
+    DateTime parseDate(Object? raw) => raw is String
+        ? DateTime.tryParse(raw) ?? DateTime.now()
+        : DateTime.now();
+    return PosSale(
+      id: id,
+      receiptNo: (map['receiptNo'] ?? id).toString(),
+      branchId: branchById(map['branchId']?.toString()).id,
+      items: items,
+      subtotal: (map['subtotal'] as num?)?.toDouble() ?? 0,
+      discountAmount: (map['discountAmount'] as num?)?.toDouble() ?? 0,
+      loyaltyDiscount: (map['loyaltyDiscount'] as num?)?.toDouble() ?? 0,
+      total: (map['total'] as num?)?.toDouble() ?? 0,
+      payments: payments,
+      createdAt: parseDate(map['createdAt']),
+      status: (map['status'] ?? 'completed').toString(),
+      customerId: map['customerId']?.toString(),
+      memberId: map['memberId']?.toString(),
+      memberName: map['memberName']?.toString(),
+      loyaltyPointsRedeemed:
+          (map['loyaltyPointsRedeemed'] as num?)?.toInt() ?? 0,
+      loyaltyPointsEarned:
+          (map['loyaltyPointsEarned'] as num?)?.toInt() ?? 0,
+      loyaltyRedeemApplied: map['loyaltyRedeemApplied'] == true,
+      loyaltyRedeemRestored: map['loyaltyRedeemRestored'] == true,
+      loyaltyEarnApplied: map['loyaltyEarnApplied'] == true,
+      loyaltyEarnReversed: map['loyaltyEarnReversed'] == true,
+      stockDeducted: map['stockDeducted'] == true,
+      stockDeductedQty: deductedQty,
+      cashier: map['cashier']?.toString(),
+      isSample: map['isSample'] == true,
+      isOffline: map['isOffline'] == true,
+      voidReason: map['voidReason']?.toString(),
+      voidedBy: map['voidedBy']?.toString(),
+      voidedAt:
+          map['voidedAt'] == null ? null : parseDate(map['voidedAt']),
+    );
+  }
+}

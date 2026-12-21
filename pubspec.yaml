@@ -1,0 +1,36 @@
+name: kisaan_foods_admin
+description: Kisaan Foods admin app for Cobblebank and Delahey branches.
+publish_to: 'none'
+version: 1.7.0+8
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.5
+  firebase_core: ^3.15.2
+  firebase_auth: ^5.7.0
+  cloud_firestore: ^5.6.12
+  google_sign_in: ^6.1.6
+  shared_preferences: ^2.2.2
+  intl: ^0.20.2
+  # Bill + barcode scan import (Admin only). mobile_scanner runs on
+  # web + mobile + macOS (not Windows: USB scanner keyboard wedge is
+  # the Windows POS path); image_picker picks the bill photo file;
+  # ML Kit OCR is Android/iOS only, runtime-guarded so Windows/Mac
+  # desktop builds paste bill text instead. Desktop POS terminals:
+  # windows/ and macos/ runners are included (v8).
+  mobile_scanner: ^7.4.2
+  image_picker: ^1.2.4
+  google_mlkit_text_recognition: ^0.15.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/kisaan_logo.png

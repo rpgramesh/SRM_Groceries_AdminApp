@@ -1,0 +1,2225 @@
+// Kisaan Foods Admin app (separate app, package com.kisaanfoods.admin).
+// Run: flutter run -d chrome --web-port 7361
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import 'app_theme.dart';
+import 'firebase_options.dart';
+import 'import_page.dart';
+import 'models.dart';
+import 'pos_page.dart';
+import 'store.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initFirebaseIfConfigured();
+  runApp(const KisaanAdminApp());
+}
+
+class KisaanAdminApp extends StatelessWidget {
+  const KisaanAdminApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Kisaan Foods Admin',
+      debugShowCheckedModeBanner: false,
+      theme: kisaanTheme(),
+      home: const AdminShell(),
+    );
+  }
+}
+
+class AdminShell extends StatefulWidget {
+  const AdminShell({super.key});
+
+  @override
+  State<AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<AdminShell> {
+  final AdminStore store = AdminStore();
+  int tab = 0;
+  String orderFilter = 'All';
+  String branchFilter = 'all';
+  String settingsBranchId = kDefaultBranchId;
+  String productSearch = '';
+  String stockSearch = '';
+  String stockFilter = 'All';
+  String loyaltySearch = '';
+
+  @override
+  void dispose() {
+    store.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        if (!store.hasAccess) return _gatePage();
+        final pages = <Widget>[
+          _dashboardPage(),
+          _ordersPage(),
+          PosPage(store: store),
+          _productsPage(),
+          _stockPage(),
+          _offersPage(),
+          _loyaltyPage(),
+          _settingsPage(),
+        ];
+        return Scaffold(
+          appBar: AppBar(
+            toolbarHeight: 64,
+            title: const Row(
+              children: <Widget>[
+                KisaanLogo(compact: true, onDark: true),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'Admin',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 16,
+                        ),
+                      ),
+                      Text(
+                        'Cobblebank + Delahey management',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyle(fontSize: 11, color: Color(0xFFF3E8C8)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              IconButton(
+                tooltip: 'Sign out',
+                onPressed: store.signOut,
+                icon: const Icon(Icons.logout),
+              ),
+            ],
+          ),
+          body: Column(
+            children: <Widget>[
+              if (!kFirebaseConfigured)
+                const SampleBanner(
+                  text:
+                      'Sample mode: sample data only. Real sign-in switches on with Firebase.',
+                ),
+              if (store.lastError != null)
+                SampleBanner(text: store.lastError!),
+              Expanded(child: pages[tab]),
+            ],
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: tab,
+            onDestinationSelected: (index) => setState(() => tab = index),
+            destinations: <NavigationDestination>[
+              const NavigationDestination(
+                icon: Icon(Icons.dashboard_outlined),
+                selectedIcon: Icon(Icons.dashboard),
+                label: 'Dashboard',
+              ),
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: store.newOrders > 0,
+                  label: Text('${store.newOrders}'),
+                  child: const Icon(Icons.receipt_long_outlined),
+                ),
+                selectedIcon: const Icon(Icons.receipt_long),
+                label: 'Orders',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.point_of_sale_outlined),
+                selectedIcon: Icon(Icons.point_of_sale),
+                label: 'POS',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.inventory_2_outlined),
+                selectedIcon: Icon(Icons.inventory_2),
+                label: 'Products',
+              ),
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible:
+                      store.lowStockCountFor('all') +
+                              store.outOfStockCountFor('all') >
+                          0,
+                  label: Text(
+                    '${store.lowStockCountFor('all') + store.outOfStockCountFor('all')}',
+                  ),
+                  child: const Icon(Icons.warehouse_outlined),
+                ),
+                selectedIcon: const Icon(Icons.warehouse),
+                label: 'Stock',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.local_offer_outlined),
+                selectedIcon: Icon(Icons.local_offer),
+                label: 'Offers',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.card_membership_outlined),
+                selectedIcon: Icon(Icons.card_membership),
+                label: 'Loyalty',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.settings_outlined),
+                selectedIcon: Icon(Icons.settings),
+                label: 'Settings',
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _gatePage() {
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const KisaanLogo(),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Kisaan Foods Admin',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w900,
+                        color: kGreen,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      kFirebaseConfigured
+                          ? 'Manager sign-in required. Your Google account must have a staff role in Firestore.'
+                          : 'Sample mode: Firebase is not configured yet, so this entry is for prototype checking only. It is not secure.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: kMuted),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: store.checkingAccess
+                            ? null
+                            : () async {
+                                final message =
+                                    await store.signInAndCheckRole();
+                                if (!mounted) return;
+                                if (message != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(message)),
+                                  );
+                                }
+                              },
+                        icon: Icon(
+                          kFirebaseConfigured
+                              ? Icons.login
+                              : Icons.play_arrow,
+                        ),
+                        label: Text(
+                          store.checkingAccess
+                              ? 'Checking access...'
+                              : kFirebaseConfigured
+                                  ? 'Sign in with Google'
+                                  : 'Enter sample Admin',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statCard(String label, String value, IconData icon) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(icon, color: kGold, size: 28),
+            const SizedBox(height: 10),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                color: kGreen,
+              ),
+            ),
+            Text(label, style: const TextStyle(color: kMuted)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _branchFilterChips() {
+    const options = <(String, String)>[
+      ('all', 'All branches'),
+      ('cobblebank', 'Cobblebank'),
+      ('delahey', 'Delahey'),
+    ];
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: <Widget>[
+        for (final option in options)
+          ChoiceChip(
+            label: Text(option.$2),
+            selected: branchFilter == option.$1,
+            onSelected: (_) => setState(() => branchFilter = option.$1),
+          ),
+      ],
+    );
+  }
+
+  Widget _dashboardPage() {
+    final lowStock = store.lowStockFor(branchFilter);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        _branchFilterChips(),
+        const SizedBox(height: 14),
+        for (final branch in kBranches)
+          if (branchFilter == 'all' || branchFilter == branch.id)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '${branch.name}: '
+                '${store.settingsFor(branch.id).openNow ? 'open now' : 'closed now'} '
+                '- ${branch.address} - ${branch.hoursLabel}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+        const SizedBox(height: 10),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 1.35,
+          children: <Widget>[
+            _statCard('Sales today', money(store.todaySalesFor(branchFilter)),
+                Icons.payments),
+            _statCard('New orders', '${store.newOrdersFor(branchFilter)}',
+                Icons.fiber_new),
+            _statCard(
+              'Products',
+              '${store.productCountFor(branchFilter)}',
+              Icons.inventory_2,
+            ),
+            _statCard(
+              'Low stock rows (5 or less)',
+              '${lowStock.length}',
+              Icons.warning_amber,
+            ),
+            _statCard(
+              'Loyalty members',
+              '${store.loyaltyAccounts.length}',
+              Icons.card_membership,
+            ),
+            _statCard(
+              'POS sales today',
+              money(
+                store.posSales
+                    .where(
+                      (sale) =>
+                          sale.isCompleted &&
+                          (branchFilter == 'all' ||
+                              sale.branchId == branchFilter) &&
+                          sale.createdAt.year == DateTime.now().year &&
+                          sale.createdAt.month == DateTime.now().month &&
+                          sale.createdAt.day == DateTime.now().day,
+                    )
+                    .fold(0.0, (sum, sale) => sum + sale.total),
+              ),
+              Icons.point_of_sale,
+            ),
+            _statCard(
+              'Points outstanding',
+              '${store.loyaltyPointsOutstanding}',
+              Icons.stars,
+            ),
+          ],
+        ),
+        const SectionTitle(title: 'Low stock by branch'),
+        if (lowStock.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.check_circle, color: kGreen),
+              title: Text('Stock looks healthy'),
+            ),
+          )
+        else
+          for (final row in lowStock)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  onTap: () => setState(() => tab = 4),
+                  leading: Text(
+                    row.product.emoji,
+                    style: const TextStyle(fontSize: 26),
+                  ),
+                  title: Text(row.product.name),
+                  subtitle: Text(
+                    '${branchById(row.branchId).name} - '
+                    '${row.product.category} - ${row.product.unit}',
+                  ),
+                  trailing: Chip(
+                    label: Text('Stock ${row.product.stockAt(row.branchId)}'),
+                  ),
+                ),
+              ),
+            ),
+        const SectionTitle(title: 'Sample data'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: <Widget>[
+                OutlinedButton.icon(
+                  onPressed: store.addSampleData,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add sample data'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: store.removeSampleData,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Remove sample data'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _nextStatus(String status) {
+    switch (status) {
+      case 'new':
+        return 'packing';
+      case 'packing':
+        return 'ready';
+      case 'ready':
+        return 'completed';
+      default:
+        return status;
+    }
+  }
+
+  String _nextLabel(String status) {
+    switch (status) {
+      case 'new':
+        return 'Start packing';
+      case 'packing':
+        return 'Mark ready';
+      case 'ready':
+        return 'Complete pickup';
+      default:
+        return 'Done';
+    }
+  }
+
+  Widget _ordersPage() {
+    const filters = <String>[
+      'All',
+      'new',
+      'packing',
+      'ready',
+      'completed',
+      'cancelled',
+    ];
+    final visible = store.orders
+        .where(
+          (order) =>
+              (branchFilter == 'all' || order.branchId == branchFilter) &&
+              (orderFilter == 'All' || order.status == orderFilter),
+        )
+        .toList();
+    return Column(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _branchFilterChips(),
+          ),
+        ),
+        SizedBox(
+          height: 52,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            scrollDirection: Axis.horizontal,
+            itemCount: filters.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final filter = filters[index];
+              return ChoiceChip(
+                label: Text(filter),
+                selected: orderFilter == filter,
+                onSelected: (_) => setState(() => orderFilter = filter),
+              );
+            },
+          ),
+        ),
+        Expanded(
+          child: visible.isEmpty
+              ? const EmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'No orders here',
+                  message: 'Pickup orders from the Customer app appear here.',
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: visible.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final order = visible[index];
+                    final finished =
+                        order.status == 'completed' ||
+                            order.status == 'cancelled';
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    '${order.pickupCode} - ${order.customerName}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      color: kGreen,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ),
+                                Chip(
+                                  label: Text(order.status),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${order.branchName} pickup - ${order.branchAddress}',
+                              style: const TextStyle(
+                                color: kGreen,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              '${order.customerPhone} - Pickup ${order.pickupTime}',
+                              style: const TextStyle(color: kMuted),
+                            ),
+                            Text(
+                              'Placed ${DateFormat('d MMM h:mm a').format(order.createdAt)} - ${order.paymentMethod}',
+                              style: const TextStyle(color: kMuted),
+                            ),
+                            const SizedBox(height: 10),
+                            for (final item in order.items)
+                              Text(
+                                '${item.qty} x ${item.name} (${item.unit}) - ${money(item.lineTotal)}',
+                              ),
+                            if (order.loyaltyPointsRedeemed > 0 ||
+                                order.loyaltyPointsEarned > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  'Loyalty ${order.memberId ?? ''}: '
+                                  '${order.loyaltyPointsRedeemed} redeemed '
+                                  '(-${money(order.loyaltyDiscount)})'
+                                  '${order.loyaltyRedeemRestored ? ' restored' : ''}'
+                                  ' - ${order.loyaltyPointsEarned} to earn'
+                                  '${order.loyaltyEarnApplied && !order.loyaltyEarnReversed ? ' (earned)' : ''}'
+                                  '${order.loyaltyEarnReversed ? ' (reversed)' : ''}',
+                                  style: const TextStyle(
+                                    color: kGreen,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            if (order.stockDeducted)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 6),
+                                child: Text(
+                                  'Stock deducted from branch',
+                                  style: TextStyle(
+                                    color: kGold,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    'Total ${money(order.total)}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      color: kGreen,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ),
+                                if (order.status == 'completed')
+                                  TextButton(
+                                    onPressed: () =>
+                                        store.setOrderStatus(order, 'cancelled'),
+                                    child: const Text('Cancel + restock'),
+                                  ),
+                                if (!finished) ...<Widget>[
+                                  TextButton(
+                                    onPressed: () =>
+                                        store.setOrderStatus(order, 'cancelled'),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton(
+                                    onPressed: () => store.setOrderStatus(
+                                      order,
+                                      _nextStatus(order.status),
+                                    ),
+                                    child: Text(_nextLabel(order.status)),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _productsPage() {
+    final query = productSearch.trim().toLowerCase();
+    final visible = store.products
+        .where(
+          (product) =>
+              query.isEmpty ||
+              product.name.toLowerCase().contains(query) ||
+              product.category.toLowerCase().contains(query),
+        )
+        .toList();
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: kGreen,
+        foregroundColor: Colors.white,
+        onPressed: () => _editProduct(null),
+        icon: const Icon(Icons.add),
+        label: const Text('Add product'),
+      ),
+      body: Column(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: TextField(
+              onChanged: (value) => setState(() => productSearch = value),
+              decoration: const InputDecoration(
+                hintText: 'Search products...',
+                prefixIcon: Icon(Icons.search, color: kGreen),
+              ),
+            ),
+          ),
+          Expanded(
+            child: visible.isEmpty
+                ? const EmptyState(
+                    icon: Icons.inventory_2_outlined,
+                    title: 'No products',
+                    message: 'Add the client real products here.',
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                    itemCount: visible.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final product = visible[index];
+                      return Card(
+                        child: ListTile(
+                          leading: Text(
+                            product.emoji,
+                            style: const TextStyle(fontSize: 28),
+                          ),
+                          title: Text(
+                            product.name,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          subtitle: Text(
+                            '${product.category} - ${product.unit}\n'
+                            '${money(product.price)} - '
+                            'Cobblebank stock ${product.stockAt('cobblebank')} - '
+                            'Delahey stock ${product.stockAt('delahey')}\n'
+                            '${branchNamesLabel(product.branchIds)}'
+                            '${product.barcode != null ? ' - barcode ${product.barcode}' : ''}'
+                            '${product.isSample ? ' - Extracted, sample price' : ''}',
+                          ),
+                          isThreeLine: true,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Switch(
+                                value: product.isAvailable,
+                                activeThumbColor: kGreen,
+                                onChanged: (value) {
+                                  product.isAvailable = value;
+                                  store.saveProduct(product, isNew: false);
+                                },
+                              ),
+                              IconButton(
+                                tooltip: 'Edit',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                onPressed: () => _editProduct(product),
+                                icon: const Icon(Icons.edit_outlined),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                onPressed: () => _confirmDeleteProduct(product),
+                                icon: const Icon(Icons.delete_outline),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteProduct(Product product) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Delete product?'),
+          content: Text('Delete ${product.name} from the shop?'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed == true) await store.deleteProduct(product);
+  }
+
+  Future<void> _editProduct(Product? existing) async {
+    final isNew = existing == null;
+    final name = TextEditingController(text: existing?.name ?? '');
+    final unit = TextEditingController(text: existing?.unit ?? '');
+    final price = TextEditingController(
+      text: existing == null ? '' : existing.price.toStringAsFixed(2),
+    );
+    final oldPrice = TextEditingController(
+      text: existing?.oldPrice?.toStringAsFixed(2) ?? '',
+    );
+    final cobblebankStock = TextEditingController(
+      text: existing == null ? '20' : '${existing.stockAt('cobblebank')}',
+    );
+    final delaheyStock = TextEditingController(
+      text: existing == null ? '20' : '${existing.stockAt('delahey')}',
+    );
+    var atCobblebank = existing?.availableAt('cobblebank') ?? true;
+    var atDelahey = existing?.availableAt('delahey') ?? true;
+    final emoji = TextEditingController(text: existing?.emoji ?? '🛒');
+    final barcode = TextEditingController(text: existing?.barcode ?? '');
+    final costPrice = TextEditingController(
+      text: existing?.costPrice?.toStringAsFixed(2) ?? '',
+    );
+    var category = existing?.category ?? kCategories.first;
+    var available = existing?.isAvailable ?? true;
+    final formKey = GlobalKey<FormState>();
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+              ),
+              child: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        isNew ? 'Add product' : 'Edit product',
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          color: kGreen,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: name,
+                        decoration:
+                            const InputDecoration(labelText: 'Product name'),
+                        validator: (value) =>
+                            (value == null || value.trim().isEmpty)
+                                ? 'Enter product name'
+                                : null,
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: category,
+                        decoration: const InputDecoration(labelText: 'Category'),
+                        items: kCategories
+                            .map(
+                              (item) => DropdownMenuItem<String>(
+                                value: item,
+                                child: Text(item),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setSheetState(() => category = value);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextFormField(
+                              controller: unit,
+                              decoration: const InputDecoration(
+                                labelText: 'Unit (1 kg, 400 g)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 90,
+                            child: TextFormField(
+                              controller: emoji,
+                              decoration:
+                                  const InputDecoration(labelText: 'Icon'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextFormField(
+                              controller: price,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Price A\$',
+                              ),
+                              validator: (value) =>
+                                  double.tryParse(value ?? '') == null
+                                      ? 'Enter price'
+                                      : null,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: oldPrice,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Old price (optional)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextFormField(
+                              controller: barcode,
+                              decoration: const InputDecoration(
+                                labelText: 'Barcode (optional)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: costPrice,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Cost price A\$ (optional)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextFormField(
+                              controller: cobblebankStock,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Cobblebank stock',
+                              ),
+                              validator: (value) =>
+                                  int.tryParse(value ?? '') == null
+                                      ? 'Enter stock'
+                                      : null,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: delaheyStock,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Delahey stock',
+                              ),
+                              validator: (value) =>
+                                  int.tryParse(value ?? '') == null
+                                      ? 'Enter stock'
+                                      : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Sold at Cobblebank'),
+                        value: atCobblebank,
+                        activeColor: kGreen,
+                        onChanged: (value) =>
+                            setSheetState(() => atCobblebank = value ?? false),
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Sold at Delahey'),
+                        value: atDelahey,
+                        activeColor: kGreen,
+                        onChanged: (value) =>
+                            setSheetState(() => atDelahey = value ?? false),
+                      ),
+                      if (!atCobblebank && !atDelahey)
+                        const Text(
+                          'Select at least one branch.',
+                          style: TextStyle(
+                            color: Colors.red,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Available for sale'),
+                        subtitle: const Text('Off means sold out in Customer app'),
+                        value: available,
+                        activeThumbColor: kGreen,
+                        onChanged: (value) =>
+                            setSheetState(() => available = value),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () {
+                            if ((formKey.currentState?.validate() ?? false) &&
+                                (atCobblebank || atDelahey)) {
+                              Navigator.of(sheetContext).pop(true);
+                            }
+                          },
+                          child: Text(isNew ? 'Add product' : 'Save product'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (saved != true) return;
+    final product = Product(
+      id: existing?.id ??
+          'product-${DateTime.now().millisecondsSinceEpoch}',
+      name: name.text.trim(),
+      category: category,
+      unit: unit.text.trim(),
+      price: double.parse(price.text.trim()),
+      oldPrice: double.tryParse(oldPrice.text.trim()),
+      stockByBranch: <String, int>{
+        'cobblebank': int.parse(cobblebankStock.text.trim()),
+        'delahey': int.parse(delaheyStock.text.trim()),
+      },
+      branchIds: <String>[
+        if (atCobblebank) 'cobblebank',
+        if (atDelahey) 'delahey',
+      ],
+      isAvailable: available,
+      isSample: existing?.isSample ?? false,
+      emoji: emoji.text.trim().isEmpty ? '🛒' : emoji.text.trim(),
+      barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim(),
+      costPrice: double.tryParse(costPrice.text.trim()),
+    );
+    await store.saveProduct(product, isNew: isNew);
+    // Keep stock history complete when stock is changed here instead
+    // of on the Stock page.
+    for (final branchId in kAllBranchIds) {
+      final newQty = product.stockAt(branchId);
+      final oldQty = existing?.stockAt(branchId) ?? 0;
+      await store.recordStockMovement(
+        product,
+        branchId,
+        newQty - oldQty,
+        newQty,
+        isNew ? 'Stock received' : 'Correction',
+      );
+    }
+  }
+
+
+  Color _stockStatusColor(String status) {
+    switch (status) {
+      case 'Out of stock':
+        return const Color(0xFFB3261E);
+      case 'Low stock':
+        return const Color(0xFF8A6D00);
+      case 'In stock':
+        return kGreen;
+      default:
+        return kMuted;
+    }
+  }
+
+  Widget _stockSummaryCard(String label, int value, IconData icon) {
+    return Expanded(
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(icon, color: kGold, size: 22),
+              const SizedBox(height: 6),
+              Text(
+                '$value',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: kGreen,
+                ),
+              ),
+              Text(
+                label,
+                style: const TextStyle(color: kMuted, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _branchStockRow(Product product, Branch branch) {
+    final stock = product.stockAt(branch.id);
+    final status = product.stockStatusAt(branch.id);
+    final soldHere = product.availableAt(branch.id);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: <Widget>[
+          SizedBox(
+            width: 92,
+            child: Text(
+              branch.name,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          Chip(
+            label: Text(
+              status,
+              style: TextStyle(
+                color: _stockStatusColor(status),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            visualDensity: VisualDensity.compact,
+            side: BorderSide(color: _stockStatusColor(status)),
+          ),
+          const Spacer(),
+          IconButton(
+            tooltip: 'Remove 1 from ${branch.name} stock',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            onPressed: soldHere && stock > 0
+                ? () => store.adjustStock(product, branch.id, -1)
+                : null,
+            icon: const Icon(Icons.remove_circle_outline, color: kGreen),
+          ),
+          SizedBox(
+            width: 38,
+            child: Text(
+              '$stock',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                color: kGreen,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Add 1 to ${branch.name} stock',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            onPressed: soldHere
+                ? () => store.adjustStock(product, branch.id, 1)
+                : null,
+            icon: const Icon(Icons.add_circle_outline, color: kGreen),
+          ),
+          TextButton(
+            onPressed:
+                soldHere ? () => _setStockDialog(product, branch) : null,
+            child: const Text('Set'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _setStockDialog(Product product, Branch branch) async {
+    final qtyController =
+        TextEditingController(text: '${product.stockAt(branch.id)}');
+    var reason = kStockReasons.first;
+    final formKey = GlobalKey<FormState>();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text('Set ${branch.name} stock'),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '${product.name} - ${product.unit}\n'
+                      'Current stock: ${product.stockAt(branch.id)}',
+                      style: const TextStyle(color: kMuted),
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: qtyController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'New stock quantity',
+                      ),
+                      validator: (value) {
+                        final qty = int.tryParse(value ?? '');
+                        if (qty == null || qty < 0) {
+                          return 'Enter 0 or more';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: reason,
+                      decoration: const InputDecoration(labelText: 'Reason'),
+                      items: kStockReasons
+                          .map(
+                            (item) => DropdownMenuItem<String>(
+                              value: item,
+                              child: Text(item),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => reason = value);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (formKey.currentState?.validate() ?? false) {
+                      Navigator.of(dialogContext).pop(true);
+                    }
+                  },
+                  child: const Text('Save stock'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (saved == true) {
+      await store.setStock(
+        product,
+        branch.id,
+        int.parse(qtyController.text.trim()),
+        reason: reason,
+      );
+    }
+  }
+
+  Widget _stockPage() {
+    final query = stockSearch.trim().toLowerCase();
+    bool branchMatches(Product product, bool Function(String) test) {
+      final branchIds =
+          branchFilter == 'all' ? kAllBranchIds : <String>[branchFilter];
+      return branchIds.any(
+        (branchId) => product.availableAt(branchId) && test(branchId),
+      );
+    }
+
+    final visible = store.products.where((product) {
+      if (branchFilter != 'all' && !product.availableAt(branchFilter)) {
+        return false;
+      }
+      if (query.isNotEmpty &&
+          !product.name.toLowerCase().contains(query) &&
+          !product.category.toLowerCase().contains(query)) {
+        return false;
+      }
+      if (stockFilter == 'Low') {
+        return branchMatches(product, product.lowAt);
+      }
+      if (stockFilter == 'Out') {
+        return branchMatches(
+          product,
+          (branchId) => product.stockAt(branchId) <= 0,
+        );
+      }
+      return true;
+    }).toList();
+    final movements = store.movementsFor(branchFilter).take(20).toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        const Text(
+          'Stock',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w900,
+            color: kGreen,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Stock is kept per branch. Completing a pickup order deducts '
+          'stock automatically; cancelling it puts stock back.',
+          style: TextStyle(color: kMuted),
+        ),
+        const SizedBox(height: 12),
+        _branchFilterChips(),
+        const SizedBox(height: 12),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ImportPage(store: store),
+                  ),
+                ),
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('Import bill'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        ImportPage(store: store, initialMode: 1),
+                  ),
+                ),
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('Scan barcode'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            _stockSummaryCard(
+              'Total units',
+              store.totalUnitsFor(branchFilter),
+              Icons.inventory_2,
+            ),
+            const SizedBox(width: 10),
+            _stockSummaryCard(
+              'Low stock',
+              store.lowStockCountFor(branchFilter),
+              Icons.warning_amber,
+            ),
+            const SizedBox(width: 10),
+            _stockSummaryCard(
+              'Out of stock',
+              store.outOfStockCountFor(branchFilter),
+              Icons.remove_shopping_cart_outlined,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          onChanged: (value) => setState(() => stockSearch = value),
+          decoration: const InputDecoration(
+            hintText: 'Search stock...',
+            prefixIcon: Icon(Icons.search, color: kGreen),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: <Widget>[
+            for (final filter in <String>['All', 'Low', 'Out'])
+              ChoiceChip(
+                label: Text(filter == 'All' ? 'All stock' : '$filter stock'),
+                selected: stockFilter == filter,
+                onSelected: (_) => setState(() => stockFilter = filter),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (visible.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.check_circle, color: kGreen),
+              title: Text('No products in this stock view'),
+            ),
+          )
+        else
+          for (final product in visible)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Text(
+                            product.emoji,
+                            style: const TextStyle(fontSize: 24),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  product.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    color: kInk,
+                                  ),
+                                ),
+                                Text(
+                                  '${product.category} - ${product.unit}',
+                                  style: const TextStyle(
+                                    color: kMuted,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Chip(
+                            label: Text('Total ${product.totalStock}'),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 16),
+                      for (final branch in kBranches)
+                        _branchStockRow(product, branch),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        const SectionTitle(title: 'Recent stock movements'),
+        if (movements.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.history, color: kGreen),
+              title: Text('No stock movements yet'),
+              subtitle: Text(
+                'Adjust stock or complete an order and it will show here.',
+              ),
+            ),
+          )
+        else
+          for (final movement in movements)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Card(
+                child: ListTile(
+                  dense: true,
+                  leading: Text(
+                    movement.change > 0
+                        ? '+${movement.change}'
+                        : '${movement.change}',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: movement.change >= 0
+                          ? kGreen
+                          : const Color(0xFFB3261E),
+                    ),
+                  ),
+                  title: Text(
+                    '${movement.productName} - ${movement.branchName}',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(
+                    '${movement.reason} - stock now ${movement.newStock} - '
+                    '${DateFormat('d MMM h:mm a').format(movement.createdAt)}'
+                    '${movement.orderId != null ? ' - order ${movement.orderId}' : ''}'
+                    '${movement.note != null ? '\n${movement.note}' : ''}'
+                    '${movement.isSample ? ' - sample' : ''}',
+                  ),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _offersPage() {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: kGreen,
+        foregroundColor: Colors.white,
+        onPressed: () => _editOffer(null),
+        icon: const Icon(Icons.add),
+        label: const Text('Add offer'),
+      ),
+      body: store.offers.isEmpty
+          ? const EmptyState(
+              icon: Icons.local_offer_outlined,
+              title: 'No offers',
+              message: 'Add a store offer for the Customer app home page.',
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+              itemCount: store.offers.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final offer = store.offers[index];
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.local_offer, color: kGold),
+                    title: Text(
+                      offer.title,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: Text(
+                      '${offer.detail}\n${branchNamesLabel(offer.branchIds)}'
+                      '${offer.isSample ? ' - Extracted/sample' : ''}',
+                    ),
+                    isThreeLine: true,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Switch(
+                          value: offer.isActive,
+                          activeThumbColor: kGreen,
+                          onChanged: (value) {
+                            offer.isActive = value;
+                            store.saveOffer(offer, isNew: false);
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Edit',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                          onPressed: () => _editOffer(offer),
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                          onPressed: () => store.deleteOffer(offer),
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  Future<void> _editOffer(Offer? existing) async {
+    final isNew = existing == null;
+    final title = TextEditingController(text: existing?.title ?? '');
+    final detail = TextEditingController(text: existing?.detail ?? '');
+    var active = existing?.isActive ?? true;
+    var atCobblebank = existing?.branchIds.contains('cobblebank') ?? true;
+    var atDelahey = existing?.branchIds.contains('delahey') ?? true;
+    final formKey = GlobalKey<FormState>();
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+              ),
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      isNew ? 'Add offer' : 'Edit offer',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        color: kGreen,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: title,
+                      decoration: const InputDecoration(labelText: 'Offer title'),
+                      validator: (value) =>
+                          (value == null || value.trim().isEmpty)
+                              ? 'Enter offer title'
+                              : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: detail,
+                      maxLines: 3,
+                      decoration: const InputDecoration(labelText: 'Offer detail'),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Offer active'),
+                      value: active,
+                      activeThumbColor: kGreen,
+                      onChanged: (value) => setSheetState(() => active = value),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Runs at Cobblebank'),
+                      value: atCobblebank,
+                      activeColor: kGreen,
+                      onChanged: (value) =>
+                          setSheetState(() => atCobblebank = value ?? false),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Runs at Delahey'),
+                      value: atDelahey,
+                      activeColor: kGreen,
+                      onChanged: (value) =>
+                          setSheetState(() => atDelahey = value ?? false),
+                    ),
+                    if (!atCobblebank && !atDelahey)
+                      const Text(
+                        'Select at least one branch.',
+                        style: TextStyle(
+                          color: Colors.red,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () {
+                          if ((formKey.currentState?.validate() ?? false) &&
+                              (atCobblebank || atDelahey)) {
+                            Navigator.of(sheetContext).pop(true);
+                          }
+                        },
+                        child: Text(isNew ? 'Add offer' : 'Save offer'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (saved != true) return;
+    final offer = Offer(
+      id: existing?.id ?? 'offer-${DateTime.now().millisecondsSinceEpoch}',
+      title: title.text.trim(),
+      detail: detail.text.trim(),
+      branchIds: <String>[
+        if (atCobblebank) 'cobblebank',
+        if (atDelahey) 'delahey',
+      ],
+      isActive: active,
+      isSample: existing?.isSample ?? false,
+    );
+    await store.saveOffer(offer, isNew: isNew);
+  }
+
+  Future<void> _adjustPointsDialog(LoyaltyAccount account) async {
+    final pointsController = TextEditingController();
+    final reasonController = TextEditingController();
+    var addPoints = true;
+    var branchId = branchFilter == 'all' ? account.homeBranchId : branchFilter;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text('Adjust points - ${account.name}'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '${account.memberId} - ${account.pointsBalance} '
+                      'points - ${account.tier(store.loyaltySettings)}'
+                      '${account.isSample ? ' - SAMPLE' : ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      children: <Widget>[
+                        ChoiceChip(
+                          label: const Text('Add points'),
+                          selected: addPoints,
+                          onSelected: (_) =>
+                              setDialogState(() => addPoints = true),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Remove points'),
+                          selected: !addPoints,
+                          onSelected: (_) =>
+                              setDialogState(() => addPoints = false),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: pointsController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Points',
+                        hintText: 'Example: 100',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: reasonController,
+                      decoration: const InputDecoration(
+                        labelText: 'Reason (required)',
+                        hintText: 'Example: Goodwill for delayed pickup',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Branch',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: <Widget>[
+                        for (final branch in kBranches)
+                          ChoiceChip(
+                            label: Text(branch.name),
+                            selected: branchId == branch.id,
+                            onSelected: (_) =>
+                                setDialogState(() => branchId = branch.id),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Save adjustment'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    final points = int.tryParse(pointsController.text.trim()) ?? 0;
+    final message = await store.adjustLoyaltyPoints(
+      account,
+      addPoints ? points : -points,
+      reason: reasonController.text,
+      branchId: branchId,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message ??
+              'Points updated: ${account.name} now has '
+                  '${account.pointsBalance} points.',
+        ),
+      ),
+    );
+  }
+
+  Widget _loyaltySettingsCard() {
+    final settings = store.loyaltySettings;
+    final earnController =
+        TextEditingController(text: '${settings.earnPointsPerDollar}');
+    final redeemPointsController =
+        TextEditingController(text: '${settings.redeemPoints}');
+    final redeemValueController =
+        TextEditingController(text: '${settings.redeemValue}');
+    final minimumController =
+        TextEditingController(text: '${settings.minimumRedeemPoints}');
+    final maximumController =
+        TextEditingController(text: '${settings.maximumRedeemPercent}');
+    Widget numberField(String label, TextEditingController controller) {
+      return Expanded(
+        child: TextField(
+          controller: controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: label),
+        ),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                const Expanded(
+                  child: Text(
+                    'Loyalty settings',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      color: kGreen,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+                Switch(
+                  value: settings.isEnabled,
+                  activeThumbColor: kGreen,
+                  onChanged: (value) {
+                    settings.isEnabled = value;
+                    store.saveLoyaltySettings();
+                  },
+                ),
+              ],
+            ),
+            const Text(
+              'Earn on completed pickup only. Redeem in whole blocks '
+              'at cart/checkout.',
+              style: TextStyle(color: kMuted),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                numberField('Earn points per A\$1', earnController),
+                const SizedBox(width: 12),
+                numberField('Minimum redeem points', minimumController),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                numberField('Redeem points block', redeemPointsController),
+                const SizedBox(width: 12),
+                numberField('Block value A\$', redeemValueController),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                numberField('Max % of cart', maximumController),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Tiers: Bronze, Silver 500 lifetime, '
+                    'Gold 1500 lifetime points.',
+                    style: TextStyle(color: kMuted),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () {
+                settings.earnPointsPerDollar =
+                    double.tryParse(earnController.text.trim()) ??
+                        settings.earnPointsPerDollar;
+                settings.redeemPoints =
+                    int.tryParse(redeemPointsController.text.trim()) ??
+                        settings.redeemPoints;
+                settings.redeemValue =
+                    double.tryParse(redeemValueController.text.trim()) ??
+                        settings.redeemValue;
+                settings.minimumRedeemPoints =
+                    int.tryParse(minimumController.text.trim()) ??
+                        settings.minimumRedeemPoints;
+                settings.maximumRedeemPercent =
+                    int.tryParse(maximumController.text.trim()) ??
+                        settings.maximumRedeemPercent;
+                store.saveLoyaltySettings();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Loyalty settings saved.')),
+                );
+              },
+              icon: const Icon(Icons.save),
+              label: const Text('Save loyalty settings'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _loyaltyPage() {
+    final query = loyaltySearch.trim().toLowerCase();
+    final members = store.loyaltyAccounts.where((account) {
+      if (query.isEmpty) return true;
+      return account.name.toLowerCase().contains(query) ||
+          account.memberId.toLowerCase().contains(query) ||
+          account.phone.contains(query) ||
+          account.email.toLowerCase().contains(query);
+    }).toList();
+    final transactions = store.loyaltyTransactionsFor(branchFilter);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        const Text(
+          'Loyalty points',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w900,
+            color: kGreen,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Members earn on completed pickup orders and redeem at '
+          'cart/checkout. Sample members are labelled SAMPLE.',
+          style: TextStyle(color: kMuted),
+        ),
+        const SizedBox(height: 12),
+        _branchFilterChips(),
+        const SizedBox(height: 14),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 1.35,
+          children: <Widget>[
+            _statCard('Members', '${store.loyaltyAccounts.length}',
+                Icons.card_membership),
+            _statCard('Points outstanding',
+                '${store.loyaltyPointsOutstanding}', Icons.stars),
+            _statCard(
+              'Points earned (${branchFilter == 'all' ? 'both branches' : branchById(branchFilter).name})',
+              '${store.loyaltyPointsForBranch(branchFilter, 'earn')}',
+              Icons.trending_up,
+            ),
+            _statCard(
+              'Points redeemed (${branchFilter == 'all' ? 'both branches' : branchById(branchFilter).name})',
+              '${store.loyaltyPointsForBranch(branchFilter, 'redeem')}',
+              Icons.local_offer,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _loyaltySettingsCard(),
+        const SectionTitle(title: 'Members'),
+        TextField(
+          onChanged: (value) => setState(() => loyaltySearch = value),
+          decoration: const InputDecoration(
+            hintText: 'Search name, member ID, phone or email...',
+            prefixIcon: Icon(Icons.search, color: kGreen),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (members.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.card_membership, color: kGold),
+              title: Text('No loyalty members found'),
+              subtitle: Text(
+                'Members appear after customer sign-in, or add sample '
+                'data from Dashboard to check this page.',
+              ),
+            ),
+          )
+        else
+          for (final account in members)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: kGreen,
+                    child: Text(
+                      account.tier(store.loyaltySettings).substring(0, 1),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    '${account.name}'
+                    '${account.isSample ? ' - SAMPLE' : ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                  subtitle: Text(
+                    '${account.memberId} - '
+                    '${account.tier(store.loyaltySettings)} - '
+                    'Home ${branchById(account.homeBranchId).name}\n'
+                    '${account.phone} ${account.email}\n'
+                    'Lifetime ${account.lifetimePoints} points',
+                  ),
+                  isThreeLine: true,
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Text(
+                        '${account.pointsBalance} pts',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w900,
+                          color: kGreen,
+                          fontSize: 16,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _adjustPointsDialog(account),
+                        child: const Text('Adjust'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        const SectionTitle(title: 'Recent points history'),
+        if (transactions.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.history, color: kGold),
+              title: Text('No points history for this branch filter'),
+            ),
+          )
+        else
+          for (final tx in transactions.take(30))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  leading: Icon(
+                    tx.points >= 0 ? Icons.add_circle : Icons.remove_circle,
+                    color: tx.points >= 0
+                        ? kGreen
+                        : const Color(0xFFB3261E),
+                  ),
+                  title: Text(
+                    '${tx.typeLabel} ${tx.points > 0 ? '+' : ''}'
+                    '${tx.points} - ${tx.memberId} - ${tx.branchName}',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(
+                    '${tx.reason}\n'
+                    '${DateFormat('d MMM yyyy h:mm a').format(tx.createdAt)}'
+                    ' - Balance ${tx.balanceAfter}'
+                    '${tx.isSample ? ' - sample' : ''}',
+                  ),
+                  isThreeLine: true,
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _settingsPage() {
+    final branch = branchById(settingsBranchId);
+    final settings = store.settingsFor(settingsBranchId);
+    final announcement =
+        TextEditingController(text: settings.announcement);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        const Text(
+          'Store settings',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w900,
+            color: kGreen,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Edit one branch at a time. Saving writes only that branch '
+          'settings document.',
+          style: TextStyle(color: kMuted),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          children: <Widget>[
+            for (final item in kBranches)
+              ChoiceChip(
+                label: Text(item.name),
+                selected: settingsBranchId == item.id,
+                onSelected: (_) =>
+                    setState(() => settingsBranchId = item.id),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          '${branch.name} - ${branch.address} - ${branch.phone}',
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Column(
+            children: <Widget>[
+              SwitchListTile(
+                title: const Text('Store open'),
+                subtitle: const Text(
+                  'Off closes ordering even inside opening hours.',
+                ),
+                value: settings.isOpen,
+                activeThumbColor: kGreen,
+                onChanged: (value) {
+                  settings.isOpen = value;
+                  store.saveSettings(settingsBranchId);
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: const Text('Opening hours'),
+                subtitle: Text(
+                  '${settings.openHour}:00 - ${settings.closeHour}:00 daily',
+                ),
+                trailing: Wrap(
+                  spacing: 8,
+                  children: <Widget>[
+                    ChoiceChip(
+                      label: const Text('10 am - 9 pm'),
+                      selected:
+                          settings.openHour == 10 && settings.closeHour == 21,
+                      onSelected: (_) {
+                        settings.openHour = 10;
+                        settings.closeHour = 21;
+                        store.saveSettings(settingsBranchId);
+                      },
+                    ),
+                    ChoiceChip(
+                      label: const Text('9 am - 9 pm'),
+                      selected:
+                          settings.openHour == 9 && settings.closeHour == 21,
+                      onSelected: (_) {
+                        settings.openHour = 9;
+                        settings.closeHour = 21;
+                        store.saveSettings(settingsBranchId);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: const Text('Pickup preparation time'),
+                subtitle: Text('${settings.prepMinutes} minutes'),
+                trailing: Wrap(
+                  spacing: 8,
+                  children: <Widget>[
+                    for (final minutes in <int>[15, 30, 45, 60])
+                      ChoiceChip(
+                        label: Text('$minutes min'),
+                        selected: settings.prepMinutes == minutes,
+                        onSelected: (_) {
+                          settings.prepMinutes = minutes;
+                          store.saveSettings(settingsBranchId);
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text(
+                  'Customer announcement',
+                  style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: announcement,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    hintText: 'Example: Fresh paneer arrived today',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () {
+                    settings.announcement = announcement.text.trim();
+                    store.saveSettings(settingsBranchId);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Settings saved.')),
+                    );
+                  },
+                  child: const Text('Save announcement'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Payment: pay at counter in this release. Online card payment '
+              '(Stripe) switches on later with the client Stripe account. '
+              'Delivery is not enabled until the owner confirms it.',
+              style: TextStyle(color: kMuted),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

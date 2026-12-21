@@ -1,0 +1,1552 @@
+// Admin app state. Sample mode until Kisaan Foods Firebase is configured
+// (see firebase_options.dart). When configured, entry requires Google sign-in
+// plus a staff/{uid} document with role "manager" or "staff" - the gate is
+// enforced here and again by firestore.rules. Sample mode is clearly
+// labelled and must never be treated as secure.
+
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import 'bill_parser.dart';
+import 'desktop_support.dart';
+import 'firebase_options.dart';
+import 'models.dart';
+import 'sample_data.dart';
+
+class AdminStore extends ChangeNotifier {
+  AdminStore() {
+    products = sampleProducts();
+    offers = sampleOffers();
+    orders = sampleOrders();
+    stockMovements = sampleStockMovements();
+    loyaltyAccounts = sampleLoyaltyAccounts();
+    loyaltyTransactions = sampleLoyaltyTransactions();
+    posSales = samplePosSales();
+    if (kFirebaseConfigured) {
+      _startFirestore();
+    }
+  }
+
+  List<Product> products = <Product>[];
+  List<Offer> offers = <Offer>[];
+  List<ShopOrder> orders = <ShopOrder>[];
+
+  /// POS terminal sales (v6), newest first. Firestore pos_sales
+  /// (staff only) when configured; labelled sample sales otherwise.
+  List<PosSale> posSales = <PosSale>[];
+
+  /// Stock history, newest first. Firestore stock_movements when
+  /// configured (staff only); labelled sample entries in sample mode.
+  List<StockMovement> stockMovements = <StockMovement>[];
+
+  // ---- Loyalty points (v5) ----
+  LoyaltySettings loyaltySettings = LoyaltySettings();
+  List<LoyaltyAccount> loyaltyAccounts = <LoyaltyAccount>[];
+  List<LoyaltyTransaction> loyaltyTransactions = <LoyaltyTransaction>[];
+
+  LoyaltyAccount? loyaltyAccountFor(String customerId) {
+    for (final account in loyaltyAccounts) {
+      if (account.customerId == customerId) return account;
+    }
+    return null;
+  }
+
+  int get loyaltyPointsOutstanding => loyaltyAccounts.fold(
+      0, (sum, account) => sum + account.pointsBalance);
+
+  int loyaltyPointsForBranch(String branchFilter, String type) {
+    return loyaltyTransactions
+        .where((tx) =>
+            tx.type == type &&
+            (branchFilter == 'all' || tx.branchId == branchFilter))
+        .fold(0, (sum, tx) => sum + tx.points.abs());
+  }
+
+  List<LoyaltyTransaction> loyaltyTransactionsFor(String branchFilter) =>
+      loyaltyTransactions
+          .where((tx) =>
+              branchFilter == 'all' || tx.branchId == branchFilter)
+          .toList();
+
+
+  /// Per-branch settings: store_settings/cobblebank and
+  /// store_settings/delahey in Firestore.
+  Map<String, StoreSettings> settingsByBranch = defaultBranchSettings();
+
+  StoreSettings settingsFor(String branchId) =>
+      settingsByBranch[branchId] ?? StoreSettings.forBranch(branchId);
+  bool enteredSampleMode = false;
+  String? staffRole;
+  String? lastError;
+  bool checkingAccess = false;
+
+  final List<StreamSubscription<dynamic>> _subs =
+      <StreamSubscription<dynamic>>[];
+
+  bool get firebaseReady => kFirebaseConfigured;
+
+  User? get user {
+    if (!kFirebaseConfigured) return null;
+    try {
+      return FirebaseAuth.instance.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get hasAccess {
+    if (!kFirebaseConfigured) return enteredSampleMode;
+    return user != null && staffRole != null;
+  }
+
+  /// Branch filter helpers. branchFilter is 'all', 'cobblebank' or
+  /// 'delahey'. Orders saved before v2 have no branch and count as
+  /// Cobblebank (see ShopOrder.fromMap).
+  bool _orderInBranch(ShopOrder order, String branchFilter) =>
+      branchFilter == 'all' || order.branchId == branchFilter;
+
+  double todaySalesFor(String branchFilter) {
+    final now = DateTime.now();
+    return orders
+        .where(
+          (order) =>
+              _orderInBranch(order, branchFilter) &&
+              order.createdAt.year == now.year &&
+              order.createdAt.month == now.month &&
+              order.createdAt.day == now.day &&
+              order.status != 'cancelled',
+        )
+        .fold(0.0, (sum, order) => sum + order.total) +
+        posSales
+            .where(
+              (sale) =>
+                  sale.isCompleted &&
+                  (branchFilter == 'all' ||
+                      sale.branchId == branchFilter) &&
+                  sale.createdAt.year == now.year &&
+                  sale.createdAt.month == now.month &&
+                  sale.createdAt.day == now.day,
+            )
+            .fold(0.0, (sum, sale) => sum + sale.total);
+  }
+
+  bool get isManager => staffRole == 'manager';
+
+  /// Sample-mode manager PIN for void/refund checking only. In
+  /// Firebase mode void/refund requires the manager role instead;
+  /// this PIN is never a real credential.
+  static const String sampleManagerPin = '1234';
+
+  bool managerPinOk(String pin) =>
+      isManager || (!kFirebaseConfigured && pin.trim() == sampleManagerPin);
+
+  int newOrdersFor(String branchFilter) => orders
+      .where(
+        (order) =>
+            _orderInBranch(order, branchFilter) && order.status == 'new',
+      )
+      .length;
+
+  int get newOrders => newOrdersFor('all');
+
+  int productCountFor(String branchFilter) {
+    if (branchFilter == 'all') return products.length;
+    return products
+        .where((product) => product.availableAt(branchFilter))
+        .length;
+  }
+
+  /// Low-stock rows are per branch: the same product can be low at one
+  /// branch and healthy at the other.
+  List<({Product product, String branchId})> lowStockFor(
+    String branchFilter,
+  ) {
+    final rows = <({Product product, String branchId})>[];
+    for (final branch in kBranches) {
+      if (branchFilter != 'all' && branchFilter != branch.id) continue;
+      for (final product in products) {
+        if (product.availableAt(branch.id) &&
+            product.stockAt(branch.id) <= 5) {
+          rows.add((product: product, branchId: branch.id));
+        }
+      }
+    }
+    return rows;
+  }
+
+  /// Stock summary for the Stock page. branchFilter is 'all',
+  /// 'cobblebank' or 'delahey'; 'all' counts both branches.
+  List<String> _stockBranches(String branchFilter) =>
+      branchFilter == 'all' ? kAllBranchIds : <String>[branchFilter];
+
+  int totalUnitsFor(String branchFilter) {
+    var total = 0;
+    for (final branchId in _stockBranches(branchFilter)) {
+      for (final product in products) {
+        if (product.availableAt(branchId)) {
+          total += product.stockAt(branchId);
+        }
+      }
+    }
+    return total;
+  }
+
+  int lowStockCountFor(String branchFilter) {
+    var count = 0;
+    for (final branchId in _stockBranches(branchFilter)) {
+      for (final product in products) {
+        if (product.lowAt(branchId)) count++;
+      }
+    }
+    return count;
+  }
+
+  int outOfStockCountFor(String branchFilter) {
+    var count = 0;
+    for (final branchId in _stockBranches(branchFilter)) {
+      for (final product in products) {
+        if (product.availableAt(branchId) &&
+            product.stockAt(branchId) <= 0) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  List<StockMovement> movementsFor(String branchFilter) =>
+      stockMovements
+          .where((movement) =>
+              branchFilter == 'all' || movement.branchId == branchFilter)
+          .toList();
+
+  void enterSampleMode() {
+    enteredSampleMode = true;
+    notifyListeners();
+  }
+
+  Future<String?> signInAndCheckRole() async {
+    if (!kFirebaseConfigured) {
+      enterSampleMode();
+      return null;
+    }
+    if (!googleSignInSupported) {
+      // google_sign_in has no Windows implementation. Do not crash
+      // the POS terminal: live Windows sign-in needs an email or
+      // server auth path added before Firebase is switched on.
+      return 'Google sign-in is not available on Windows yet. '
+          'Use Mac/web/mobile Admin, or add email sign-in before '
+          'live use on this Windows terminal.';
+    }
+    checkingAccess = true;
+    notifyListeners();
+    try {
+      final googleUser = await GoogleSignIn().signIn();
+      if (googleUser == null) return 'Sign-in cancelled.';
+      final googleAuth = await googleUser.authentication;
+      final credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+      final result =
+          await FirebaseAuth.instance.signInWithCredential(credential);
+      final uid = result.user?.uid;
+      if (uid == null) return 'Sign-in failed. Try again.';
+      final staffDoc = await FirebaseFirestore.instance
+          .collection('staff')
+          .doc(uid)
+          .get();
+      final role = staffDoc.data()?['role']?.toString();
+      if (role != 'manager' && role != 'staff') {
+        staffRole = null;
+        return 'No staff access for this account. Ask the manager to create '
+            'staff/$uid with role manager or staff in Firestore.';
+      }
+      staffRole = role;
+      notifyListeners();
+      return null;
+    } catch (error) {
+      return 'Admin sign-in failed: $error';
+    } finally {
+      checkingAccess = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> signOut() async {
+    enteredSampleMode = false;
+    staffRole = null;
+    if (kFirebaseConfigured) {
+      try {
+        await GoogleSignIn().signOut();
+        await FirebaseAuth.instance.signOut();
+      } catch (_) {
+        // Ignore sign-out errors.
+      }
+    }
+    notifyListeners();
+  }
+
+  int _movementCounter = 0;
+
+  String _movementId(String productId, String branchId) {
+    _movementCounter++;
+    return 'movement-${DateTime.now().microsecondsSinceEpoch}'
+        '-$_movementCounter-$branchId-$productId';
+  }
+
+  StockMovement _movement({
+    required Product product,
+    required String branchId,
+    required int change,
+    required int newStock,
+    required String reason,
+    String? orderId,
+    String? note,
+  }) {
+    return StockMovement(
+      id: _movementId(product.id, branchId),
+      productId: product.id,
+      productName: product.name,
+      branchId: branchId,
+      change: change,
+      newStock: newStock,
+      reason: reason,
+      orderId: orderId,
+      note: note,
+      createdAt: DateTime.now(),
+      createdBy: user?.uid ?? 'sample-admin',
+      isSample: !kFirebaseConfigured,
+    );
+  }
+
+  /// Persist changed products + new movement entries (+ order stock
+  /// flags) in one Firestore batch. No-op in sample/local mode, where
+  /// the in-memory lists above are the record.
+  Future<void> _persistStock(
+    List<Product> changedProducts,
+    List<StockMovement> newMovements, {
+    ShopOrder? order,
+  }) async {
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      for (final product in changedProducts) {
+        batch.set(
+          db.collection('products').doc(product.id),
+          <String, dynamic>{
+            'stockByBranch': product.stockByBranch,
+            'stock': product.totalStock,
+          },
+          SetOptions(merge: true),
+        );
+      }
+      for (final movement in newMovements) {
+        batch.set(
+          db.collection('stock_movements').doc(movement.id),
+          movement.toMap(),
+        );
+      }
+      if (order != null) {
+        batch.update(
+          db.collection('orders').doc(order.id),
+          _orderStatusMap(order),
+        );
+        final account = loyaltyAccountFor(order.customerId);
+        if (account != null && _loyaltyTouchedOrderIds.contains(order.id)) {
+          batch.set(
+            db.collection('loyalty_accounts').doc(account.customerId),
+            account.toMap(),
+          );
+          for (final tx in loyaltyTransactions.where(
+            (tx) => tx.orderId == order.id,
+          )) {
+            batch.set(
+              db.collection('loyalty_transactions').doc(tx.id),
+              tx.toMap(),
+            );
+          }
+        }
+      }
+      await batch.commit();
+    });
+  }
+
+  final Set<String> _loyaltyTouchedOrderIds = <String>{};
+
+  Map<String, dynamic> _orderStatusMap(ShopOrder order) =>
+      <String, dynamic>{
+        'status': order.status,
+        'stockDeducted': order.stockDeducted,
+        'stockDeductedQty': order.stockDeductedQty,
+        'loyaltyPointsEarned': order.loyaltyPointsEarned,
+        'loyaltyRedeemApplied': order.loyaltyRedeemApplied,
+        'loyaltyRedeemRestored': order.loyaltyRedeemRestored,
+        'loyaltyEarnApplied': order.loyaltyEarnApplied,
+        'loyaltyEarnReversed': order.loyaltyEarnReversed,
+      };
+
+  /// Apply loyalty for an order status change, once only per step:
+  /// completed credits earn points (1 per A$1 paid by default);
+  /// cancelled restores redeemed points and reverses earned points
+  /// if the order had already been completed. Deterministic
+  /// transaction ids (earn-/restore-/reverse-<orderId>) plus the
+  /// order flags stop double earn/redeem on repeated taps.
+  void _applyLoyaltyForStatus(ShopOrder order, String status) {
+    final account = loyaltyAccountFor(order.customerId);
+    if (account == null) return;
+    void addTx(String id, String type, int points, String reason) {
+      if (loyaltyTransactions.any((tx) => tx.id == id)) return;
+      loyaltyTransactions = <LoyaltyTransaction>[
+        LoyaltyTransaction(
+          id: id,
+          customerId: account.customerId,
+          memberId: account.memberId,
+          type: type,
+          points: points,
+          balanceAfter: account.pointsBalance,
+          branchId: order.branchId,
+          reason: reason,
+          orderId: order.id,
+          createdAt: DateTime.now(),
+          createdBy: user?.uid ?? 'sample-admin',
+          isSample: account.isSample,
+        ),
+        ...loyaltyTransactions,
+      ];
+      _loyaltyTouchedOrderIds.add(order.id);
+    }
+
+    if (status == 'completed' &&
+        (!order.loyaltyEarnApplied || order.loyaltyEarnReversed)) {
+      final earned = loyaltySettings.pointsForAmount(order.total);
+      order.loyaltyPointsEarned = earned;
+      if (earned > 0) {
+        account.pointsBalance += earned;
+        account.lifetimePoints += earned;
+        account.updatedAt = DateTime.now();
+        // Re-completing after a reversal reuses the earn id; remove
+        // the old entry first so history shows the live credit once.
+        loyaltyTransactions.removeWhere(
+          (tx) => tx.id == 'earn-${order.id}',
+        );
+        addTx(
+          'earn-${order.id}',
+          'earn',
+          earned,
+          'Earned on completed pickup ${order.pickupCode} '
+              'at ${order.branchName}',
+        );
+      }
+      order.loyaltyEarnApplied = true;
+      order.loyaltyEarnReversed = false;
+    } else if (status == 'cancelled') {
+      if (order.loyaltyEarnApplied && !order.loyaltyEarnReversed) {
+        final earned = order.loyaltyPointsEarned;
+        if (earned > 0) {
+          final actual =
+              earned > account.pointsBalance ? account.pointsBalance : earned;
+          account.pointsBalance -= actual;
+          account.lifetimePoints -= earned;
+          if (account.lifetimePoints < 0) account.lifetimePoints = 0;
+          account.updatedAt = DateTime.now();
+          addTx(
+            'reverse-${order.id}',
+            'reverse',
+            -actual,
+            'Earned points reversed, pickup ${order.pickupCode} '
+                'cancelled at ${order.branchName}',
+          );
+        }
+        order.loyaltyEarnReversed = true;
+      }
+      if (order.loyaltyRedeemApplied && !order.loyaltyRedeemRestored) {
+        final redeemed = order.loyaltyPointsRedeemed;
+        if (redeemed > 0) {
+          account.pointsBalance += redeemed;
+          account.updatedAt = DateTime.now();
+          addTx(
+            'restore-${order.id}',
+            'restore',
+            redeemed,
+            'Redeemed points restored, pickup ${order.pickupCode} '
+                'cancelled at ${order.branchName}',
+          );
+        }
+        order.loyaltyRedeemRestored = true;
+      }
+    }
+  }
+
+  /// Manual Admin points adjustment with a required reason, tagged
+  /// with the branch. Balance never goes below zero.
+  Future<String?> adjustLoyaltyPoints(
+    LoyaltyAccount account,
+    int delta, {
+    required String reason,
+    required String branchId,
+  }) async {
+    if (delta == 0) return 'Enter points to add or remove.';
+    if (reason.trim().isEmpty) return 'Enter a reason for the adjustment.';
+    if (account.pointsBalance + delta < 0) {
+      return 'Balance cannot go below zero '
+          '(current ${account.pointsBalance} points).';
+    }
+    account.pointsBalance += delta;
+    if (delta > 0) account.lifetimePoints += delta;
+    account.updatedAt = DateTime.now();
+    final tx = LoyaltyTransaction(
+      id: 'adjust-${DateTime.now().microsecondsSinceEpoch}',
+      customerId: account.customerId,
+      memberId: account.memberId,
+      type: 'adjust',
+      points: delta,
+      balanceAfter: account.pointsBalance,
+      branchId: branchById(branchId).id,
+      reason: reason.trim(),
+      createdAt: DateTime.now(),
+      createdBy: user?.uid ?? 'sample-admin',
+      isSample: account.isSample,
+    );
+    loyaltyTransactions = <LoyaltyTransaction>[tx, ...loyaltyTransactions];
+    notifyListeners();
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      batch.set(
+        db.collection('loyalty_accounts').doc(account.customerId),
+        account.toMap(),
+      );
+      batch.set(db.collection('loyalty_transactions').doc(tx.id), tx.toMap());
+      await batch.commit();
+    });
+    return null;
+  }
+
+  Future<void> saveLoyaltySettings() async {
+    notifyListeners();
+    await _write(
+      () => FirebaseFirestore.instance
+          .collection('loyalty_settings')
+          .doc('main')
+          .set(loyaltySettings.toMap()),
+    );
+  }
+
+  /// Quick +/- or Set stock for one product at one branch. Stock never
+  /// goes below zero. Every real change writes a movement entry.
+  Future<void> adjustStock(
+    Product product,
+    String branchId,
+    int delta, {
+    String reason = 'Manual',
+  }) async {
+    await setStock(
+      product,
+      branchId,
+      product.stockAt(branchId) + delta,
+      reason: reason,
+    );
+  }
+
+  Future<void> setStock(
+    Product product,
+    String branchId,
+    int newQty, {
+    required String reason,
+  }) async {
+    final clamped = newQty < 0 ? 0 : newQty;
+    final oldQty = product.stockAt(branchId);
+    if (clamped == oldQty) return;
+    product.stockByBranch[branchId] = clamped;
+    final movement = _movement(
+      product: product,
+      branchId: branchId,
+      change: clamped - oldQty,
+      newStock: clamped,
+      reason: reason,
+    );
+    stockMovements = <StockMovement>[movement, ...stockMovements];
+    notifyListeners();
+    await _persistStock(<Product>[product], <StockMovement>[movement]);
+  }
+
+  /// Log a movement for a stock change already saved another way
+  /// (product edit form), so history stays complete.
+  Future<void> recordStockMovement(
+    Product product,
+    String branchId,
+    int change,
+    int newStock,
+    String reason,
+  ) async {
+    if (change == 0) return;
+    final movement = _movement(
+      product: product,
+      branchId: branchId,
+      change: change,
+      newStock: newStock,
+      reason: reason,
+    );
+    stockMovements = <StockMovement>[movement, ...stockMovements];
+    notifyListeners();
+    await _persistStock(<Product>[], <StockMovement>[movement]);
+  }
+
+  /// Move an order through packing. Completing deducts the ordered
+  /// quantity from the pickup branch stock ONCE (stockDeducted flag);
+  /// cancelling after deduction restocks what was actually deducted,
+  /// also once. Insufficient stock deducts down to zero and notes the
+  /// shortfall instead of crashing or going negative.
+  Future<void> setOrderStatus(ShopOrder order, String status) async {
+    if (order.status == status) return;
+    final changedProducts = <Product>[];
+    final newMovements = <StockMovement>[];
+
+    if (status == 'completed' && !order.stockDeducted) {
+      final wanted = <String, int>{};
+      final names = <String, String>{};
+      for (final item in order.items) {
+        wanted[item.productId] = (wanted[item.productId] ?? 0) + item.qty;
+        names[item.productId] = item.name;
+      }
+      final deducted = <String, int>{};
+      wanted.forEach((productId, qty) {
+        final index = products.indexWhere((item) => item.id == productId);
+        if (index < 0) {
+          deducted[productId] = 0;
+          newMovements.add(
+            StockMovement(
+              id: _movementId(productId, order.branchId),
+              productId: productId,
+              productName: names[productId] ?? productId,
+              branchId: order.branchId,
+              change: 0,
+              newStock: 0,
+              reason: 'Order completed',
+              orderId: order.id,
+              note: 'Product not found in catalog; nothing deducted.',
+              createdAt: DateTime.now(),
+              createdBy: user?.uid ?? 'sample-admin',
+              isSample: !kFirebaseConfigured,
+            ),
+          );
+          return;
+        }
+        final product = products[index];
+        final before = product.stockAt(order.branchId);
+        final actual = qty > before ? before : qty;
+        final after = before - actual;
+        product.stockByBranch[order.branchId] = after;
+        deducted[productId] = actual;
+        changedProducts.add(product);
+        newMovements.add(
+          _movement(
+            product: product,
+            branchId: order.branchId,
+            change: -actual,
+            newStock: after,
+            reason: 'Order completed',
+            orderId: order.id,
+            note: actual < qty
+                ? 'Only $before in stock for $qty ordered; '
+                    'deducted $actual.'
+                : null,
+          ),
+        );
+      });
+      order.stockDeducted = true;
+      order.stockDeductedQty = deducted;
+    } else if (status == 'cancelled' && order.stockDeducted) {
+      order.stockDeductedQty.forEach((productId, qty) {
+        if (qty <= 0) return;
+        final index = products.indexWhere((item) => item.id == productId);
+        if (index < 0) return;
+        final product = products[index];
+        final after = product.stockAt(order.branchId) + qty;
+        product.stockByBranch[order.branchId] = after;
+        changedProducts.add(product);
+        newMovements.add(
+          _movement(
+            product: product,
+            branchId: order.branchId,
+            change: qty,
+            newStock: after,
+            reason: 'Order cancelled restock',
+            orderId: order.id,
+          ),
+        );
+      });
+      order.stockDeducted = false;
+      order.stockDeductedQty = <String, int>{};
+    }
+
+    _applyLoyaltyForStatus(order, status);
+    order.status = status;
+    if (newMovements.isNotEmpty) {
+      stockMovements = <StockMovement>[...newMovements, ...stockMovements];
+    }
+    notifyListeners();
+    if (changedProducts.isEmpty && newMovements.isEmpty) {
+      // _persistStock also writes order + loyalty account/transactions.
+      await _persistStock(
+        <Product>[],
+        <StockMovement>[],
+        order: order,
+      );
+    } else {
+      await _persistStock(changedProducts, newMovements, order: order);
+    }
+  }
+
+
+
+  // ---- POS terminal (v7 providers) ----
+
+  LoyaltyAccount? loyaltyByLookup(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return null;
+    final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
+    for (final account in loyaltyAccounts) {
+      if (account.memberId.toLowerCase() == q ||
+          account.email.toLowerCase() == q ||
+          (digits.length >= 6 &&
+              account.phone.replaceAll(RegExp(r'[^0-9]'), '') == digits)) {
+        return account;
+      }
+    }
+    for (final account in loyaltyAccounts) {
+      if (account.name.toLowerCase().contains(q) ||
+          account.memberId.toLowerCase().contains(q)) {
+        return account;
+      }
+    }
+    return null;
+  }
+
+  /// Complete a paid POS sale ONCE: creates the pos_sales record,
+  /// deducts branch stock once (whole units; weighed/manual lines
+  /// have no catalog stock), deducts redeemed loyalty points and
+  /// credits earned points with deterministic transaction ids
+  /// (redeem-pos-<id> / earn-pos-<id>) so a double tap cannot
+  /// double-deduct or double-earn. EFTPOS/Zeller/Square payments are
+  /// manual external-terminal confirmations until merchant API setup
+  /// is connected server-side; no card is read by the app.
+  Future<PosSale> completePosSale(PosSale sale) async {
+    final existing = posSales.where((item) => item.id == sale.id);
+    if (existing.isNotEmpty) return existing.first;
+    if (!posPaymentsCover(sale.total, sale.payments) ||
+        sale.payments.any((payment) => !payment.isApproved)) {
+      throw StateError(
+        'POS sale cannot complete until every payment part is approved '
+        'and the approved total covers the sale.',
+      );
+    }
+
+    final changedProducts = <Product>[];
+    final newMovements = <StockMovement>[];
+    final wanted = <String, int>{};
+    final names = <String, String>{};
+    for (final item in sale.items) {
+      final productId = item.productId;
+      if (productId == null || item.isWeighed || item.isManual) continue;
+      wanted[productId] = (wanted[productId] ?? 0) + item.qty.round();
+      names[productId] = item.name;
+    }
+    final deducted = <String, int>{};
+    wanted.forEach((productId, qty) {
+      final index = products.indexWhere((item) => item.id == productId);
+      if (index < 0) {
+        deducted[productId] = 0;
+        return;
+      }
+      final product = products[index];
+      final before = product.stockAt(sale.branchId);
+      final actual = qty > before ? before : qty;
+      final after = before - actual;
+      product.stockByBranch[sale.branchId] = after;
+      deducted[productId] = actual;
+      changedProducts.add(product);
+      newMovements.add(
+        _movement(
+          product: product,
+          branchId: sale.branchId,
+          change: -actual,
+          newStock: after,
+          reason: 'POS sale',
+          orderId: sale.id,
+          note: actual < qty
+              ? 'Only $before in stock for $qty sold; deducted $actual.'
+              : 'Receipt ${sale.receiptNo}',
+        ),
+      );
+    });
+    sale.stockDeducted = true;
+    sale.stockDeductedQty = deducted;
+
+    final account = sale.customerId == null
+        ? null
+        : loyaltyAccountFor(sale.customerId!);
+    final newTxs = <LoyaltyTransaction>[];
+    if (account != null) {
+      if (sale.loyaltyPointsRedeemed > 0 && !sale.loyaltyRedeemApplied) {
+        final redeem = sale.loyaltyPointsRedeemed > account.pointsBalance
+            ? account.pointsBalance
+            : sale.loyaltyPointsRedeemed;
+        account.pointsBalance -= redeem;
+        sale.loyaltyPointsRedeemed = redeem;
+        account.updatedAt = DateTime.now();
+        sale.loyaltyRedeemApplied = true;
+        newTxs.add(
+          LoyaltyTransaction(
+            id: 'redeem-pos-${sale.id}',
+            customerId: account.customerId,
+            memberId: account.memberId,
+            type: 'redeem',
+            points: -redeem,
+            balanceAfter: account.pointsBalance,
+            branchId: sale.branchId,
+            reason: 'Redeemed at POS ${sale.receiptNo} '
+                'at ${sale.branch.name}',
+            orderId: sale.id,
+            createdAt: DateTime.now(),
+            createdBy: user?.uid ?? 'sample-admin',
+            isSample: account.isSample,
+          ),
+        );
+      }
+      final earned = loyaltySettings.pointsForAmount(sale.total);
+      sale.loyaltyPointsEarned = earned;
+      if (earned > 0 && !sale.loyaltyEarnApplied) {
+        account.pointsBalance += earned;
+        account.lifetimePoints += earned;
+        account.updatedAt = DateTime.now();
+        sale.loyaltyEarnApplied = true;
+        newTxs.add(
+          LoyaltyTransaction(
+            id: 'earn-pos-${sale.id}',
+            customerId: account.customerId,
+            memberId: account.memberId,
+            type: 'earn',
+            points: earned,
+            balanceAfter: account.pointsBalance,
+            branchId: sale.branchId,
+            reason: 'Earned at POS ${sale.receiptNo} '
+                'at ${sale.branch.name}',
+            orderId: sale.id,
+            createdAt: DateTime.now(),
+            createdBy: user?.uid ?? 'sample-admin',
+            isSample: account.isSample,
+          ),
+        );
+      }
+    }
+
+    posSales = <PosSale>[sale, ...posSales];
+    if (newMovements.isNotEmpty) {
+      stockMovements = <StockMovement>[...newMovements, ...stockMovements];
+    }
+    if (newTxs.isNotEmpty) {
+      loyaltyTransactions = <LoyaltyTransaction>[
+        ...newTxs.reversed,
+        ...loyaltyTransactions,
+      ];
+    }
+    notifyListeners();
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      batch.set(db.collection('pos_sales').doc(sale.id), sale.toMap());
+      for (final product in changedProducts) {
+        batch.set(
+          db.collection('products').doc(product.id),
+          <String, dynamic>{
+            'stockByBranch': product.stockByBranch,
+            'stock': product.totalStock,
+          },
+          SetOptions(merge: true),
+        );
+      }
+      for (final movement in newMovements) {
+        batch.set(
+          db.collection('stock_movements').doc(movement.id),
+          movement.toMap(),
+        );
+      }
+      if (account != null && newTxs.isNotEmpty) {
+        batch.set(
+          db.collection('loyalty_accounts').doc(account.customerId),
+          account.toMap(),
+        );
+        for (final tx in newTxs) {
+          batch.set(
+            db.collection('loyalty_transactions').doc(tx.id),
+            tx.toMap(),
+          );
+        }
+      }
+      await batch.commit();
+    });
+    return sale;
+  }
+
+  /// Void or refund a completed POS sale (manager PIN/role checked
+  /// by the caller and again by firestore.rules update rule).
+  /// Restocks what was deducted once, restores redeemed points once
+  /// and reverses earned points once. Cash/card refund itself is
+  /// handed back / processed on the external EFTPOS terminal; this
+  /// records it for daily provider totals and reconciliation.
+  Future<String?> voidPosSale(
+    PosSale sale, {
+    required bool refund,
+    required String reason,
+  }) async {
+    if (!sale.isCompleted) return 'Sale is already ${sale.status}.';
+    if (reason.trim().isEmpty) return 'Enter a void/refund reason.';
+    final changedProducts = <Product>[];
+    final newMovements = <StockMovement>[];
+    if (sale.stockDeducted) {
+      sale.stockDeductedQty.forEach((productId, qty) {
+        if (qty <= 0) return;
+        final index = products.indexWhere((item) => item.id == productId);
+        if (index < 0) return;
+        final product = products[index];
+        final after = product.stockAt(sale.branchId) + qty;
+        product.stockByBranch[sale.branchId] = after;
+        changedProducts.add(product);
+        newMovements.add(
+          _movement(
+            product: product,
+            branchId: sale.branchId,
+            change: qty,
+            newStock: after,
+            reason: refund ? 'POS refund restock' : 'POS void restock',
+            orderId: sale.id,
+            note: 'Receipt ${sale.receiptNo}: ${reason.trim()}',
+          ),
+        );
+      });
+      sale.stockDeducted = false;
+      sale.stockDeductedQty = <String, int>{};
+    }
+
+    final account = sale.customerId == null
+        ? null
+        : loyaltyAccountFor(sale.customerId!);
+    final newTxs = <LoyaltyTransaction>[];
+    if (account != null) {
+      if (sale.loyaltyEarnApplied && !sale.loyaltyEarnReversed) {
+        final earned = sale.loyaltyPointsEarned;
+        if (earned > 0) {
+          final actual =
+              earned > account.pointsBalance ? account.pointsBalance : earned;
+          account.pointsBalance -= actual;
+          account.lifetimePoints -= earned;
+          if (account.lifetimePoints < 0) account.lifetimePoints = 0;
+          account.updatedAt = DateTime.now();
+          newTxs.add(
+            LoyaltyTransaction(
+              id: 'reverse-pos-${sale.id}',
+              customerId: account.customerId,
+              memberId: account.memberId,
+              type: 'reverse',
+              points: -actual,
+              balanceAfter: account.pointsBalance,
+              branchId: sale.branchId,
+              reason: 'POS ${refund ? 'refund' : 'void'} '
+                  '${sale.receiptNo} at ${sale.branch.name}',
+              orderId: sale.id,
+              createdAt: DateTime.now(),
+              createdBy: user?.uid ?? 'sample-admin',
+              isSample: account.isSample,
+            ),
+          );
+        }
+        sale.loyaltyEarnReversed = true;
+      }
+      if (sale.loyaltyRedeemApplied && !sale.loyaltyRedeemRestored) {
+        final redeemed = sale.loyaltyPointsRedeemed;
+        if (redeemed > 0) {
+          account.pointsBalance += redeemed;
+          account.updatedAt = DateTime.now();
+          newTxs.add(
+            LoyaltyTransaction(
+              id: 'restore-pos-${sale.id}',
+              customerId: account.customerId,
+              memberId: account.memberId,
+              type: 'restore',
+              points: redeemed,
+              balanceAfter: account.pointsBalance,
+              branchId: sale.branchId,
+              reason: 'Redeemed points restored, POS '
+                  '${refund ? 'refund' : 'void'} ${sale.receiptNo}',
+              orderId: sale.id,
+              createdAt: DateTime.now(),
+              createdBy: user?.uid ?? 'sample-admin',
+              isSample: account.isSample,
+            ),
+          );
+        }
+        sale.loyaltyRedeemRestored = true;
+      }
+    }
+
+    sale.status = refund ? 'refunded' : 'voided';
+    sale.voidReason = reason.trim();
+    sale.voidedBy = user?.uid ?? 'sample-manager';
+    sale.voidedAt = DateTime.now();
+    if (newMovements.isNotEmpty) {
+      stockMovements = <StockMovement>[...newMovements, ...stockMovements];
+    }
+    if (newTxs.isNotEmpty) {
+      loyaltyTransactions = <LoyaltyTransaction>[
+        ...newTxs.reversed,
+        ...loyaltyTransactions,
+      ];
+    }
+    notifyListeners();
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      batch.set(
+        db.collection('pos_sales').doc(sale.id),
+        sale.toMap(),
+        SetOptions(merge: true),
+      );
+      for (final product in changedProducts) {
+        batch.set(
+          db.collection('products').doc(product.id),
+          <String, dynamic>{
+            'stockByBranch': product.stockByBranch,
+            'stock': product.totalStock,
+          },
+          SetOptions(merge: true),
+        );
+      }
+      for (final movement in newMovements) {
+        batch.set(
+          db.collection('stock_movements').doc(movement.id),
+          movement.toMap(),
+        );
+      }
+      if (account != null && newTxs.isNotEmpty) {
+        batch.set(
+          db.collection('loyalty_accounts').doc(account.customerId),
+          account.toMap(),
+        );
+        for (final tx in newTxs) {
+          batch.set(
+            db.collection('loyalty_transactions').doc(tx.id),
+            tx.toMap(),
+          );
+        }
+      }
+      await batch.commit();
+    });
+    return null;
+  }
+
+  // ---- Bill import + barcode scan (v4) ----
+
+  Product? productByBarcode(String barcode) {
+    final code = barcode.trim();
+    if (code.isEmpty) return null;
+    for (final product in products) {
+      if ((product.barcode ?? '').trim() == code) return product;
+    }
+    return null;
+  }
+
+  Product? matchForBillLine({String? barcode, required String name}) =>
+      matchProduct(products, barcode: barcode, name: name);
+
+  int _importCounter = 0;
+
+  String _newProductId(String name) {
+    _importCounter++;
+    final slug = normalizeProductName(name).replaceAll(' ', '-');
+    final trimmed = slug.length > 40 ? slug.substring(0, 40) : slug;
+    return 'import-$trimmed-'
+        '${DateTime.now().millisecondsSinceEpoch}-$_importCounter';
+  }
+
+  /// Import reviewed bill lines into ONE branch. Existing products get
+  /// stock added (selling price kept unless updatePrices is true);
+  /// new products are created sold at that branch with the reviewed
+  /// selling price. Every line writes a stock movement.
+  Future<BillImportSummary> importBillLines(
+    List<BillImportLine> lines, {
+    required String branchId,
+    required bool updatePrices,
+  }) async {
+    var created = 0;
+    var updated = 0;
+    var units = 0;
+    final changedProducts = <Product>[];
+    final newMovements = <StockMovement>[];
+
+    for (final line in lines) {
+      if (line.qty <= 0 || line.name.trim().isEmpty) continue;
+      var product = matchForBillLine(barcode: line.barcode, name: line.name);
+      if (product == null) {
+        product = Product(
+          id: _newProductId(line.name),
+          name: line.name.trim(),
+          category: line.category,
+          unit: line.unit,
+          price: line.sellingPrice,
+          stockByBranch: <String, int>{'cobblebank': 0, 'delahey': 0},
+          branchIds: <String>[branchId],
+          barcode: line.barcode?.trim().isEmpty ?? true
+              ? null
+              : line.barcode!.trim(),
+          costPrice: line.costPrice > 0 ? line.costPrice : null,
+        );
+        products = <Product>[product, ...products];
+        created++;
+      } else {
+        updated++;
+        if (line.costPrice > 0) product.costPrice = line.costPrice;
+        final code = line.barcode?.trim() ?? '';
+        if (code.isNotEmpty) product.barcode = code;
+        if (updatePrices && line.sellingPrice > 0) {
+          product.price = line.sellingPrice;
+        }
+        if (!product.branchIds.contains(branchId)) {
+          product.branchIds = <String>[...product.branchIds, branchId];
+        }
+      }
+      final after = product.stockAt(branchId) + line.qty;
+      product.stockByBranch[branchId] = after;
+      units += line.qty;
+      if (!changedProducts.contains(product)) {
+        changedProducts.add(product);
+      }
+      newMovements.add(
+        _movement(
+          product: product,
+          branchId: branchId,
+          change: line.qty,
+          newStock: after,
+          reason: 'Stock received - bill import',
+          note: line.costPrice > 0
+              ? 'Cost ${money(line.costPrice)} each'
+              : null,
+        ),
+      );
+    }
+
+    if (newMovements.isNotEmpty) {
+      stockMovements = <StockMovement>[...newMovements, ...stockMovements];
+    }
+    notifyListeners();
+    await _persistImportedProducts(changedProducts, newMovements);
+    return BillImportSummary(
+      created: created,
+      updated: updated,
+      units: units,
+    );
+  }
+
+  /// Add scanned stock to an existing product at one branch.
+  Future<void> addStockFromScan(
+    Product product,
+    String branchId,
+    int qty,
+  ) async {
+    if (qty <= 0) return;
+    if (!product.branchIds.contains(branchId)) {
+      product.branchIds = <String>[...product.branchIds, branchId];
+    }
+    final after = product.stockAt(branchId) + qty;
+    product.stockByBranch[branchId] = after;
+    final movement = _movement(
+      product: product,
+      branchId: branchId,
+      change: qty,
+      newStock: after,
+      reason: 'Stock received - barcode scan',
+    );
+    stockMovements = <StockMovement>[movement, ...stockMovements];
+    notifyListeners();
+    await _persistImportedProducts(
+      <Product>[product],
+      <StockMovement>[movement],
+    );
+  }
+
+  /// Create a product from an unknown barcode, with starting stock at
+  /// the chosen branch and a movement entry.
+  Future<Product> createProductFromScan({
+    required String barcode,
+    required String name,
+    required String category,
+    required String unit,
+    required double sellingPrice,
+    double? costPrice,
+    required String branchId,
+    required int qty,
+  }) async {
+    final product = Product(
+      id: _newProductId(name),
+      name: name.trim(),
+      category: category,
+      unit: unit.trim(),
+      price: sellingPrice,
+      stockByBranch: <String, int>{'cobblebank': 0, 'delahey': 0},
+      branchIds: <String>[branchId],
+      barcode: barcode.trim().isEmpty ? null : barcode.trim(),
+      costPrice: costPrice,
+    );
+    product.stockByBranch[branchId] = qty < 0 ? 0 : qty;
+    products = <Product>[product, ...products];
+    final movement = _movement(
+      product: product,
+      branchId: branchId,
+      change: product.stockAt(branchId),
+      newStock: product.stockAt(branchId),
+      reason: 'Stock received - barcode scan',
+      note: 'New product created from barcode scan',
+    );
+    stockMovements = <StockMovement>[movement, ...stockMovements];
+    notifyListeners();
+    await _persistImportedProducts(
+      <Product>[product],
+      <StockMovement>[movement],
+    );
+    return product;
+  }
+
+  /// Persist full product documents (new/imported fields included)
+  /// plus movement entries in one Firestore batch. No-op in sample
+  /// mode, where the in-memory lists are the record.
+  Future<void> _persistImportedProducts(
+    List<Product> changedProducts,
+    List<StockMovement> newMovements,
+  ) async {
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      for (final product in changedProducts) {
+        batch.set(
+          db.collection('products').doc(product.id),
+          product.toMap(),
+          SetOptions(merge: true),
+        );
+      }
+      for (final movement in newMovements) {
+        batch.set(
+          db.collection('stock_movements').doc(movement.id),
+          movement.toMap(),
+        );
+      }
+      await batch.commit();
+    });
+  }
+
+  Future<void> saveProduct(Product product, {required bool isNew}) async {
+    if (isNew) {
+      products = <Product>[product, ...products];
+    } else {
+      final index = products.indexWhere((item) => item.id == product.id);
+      if (index >= 0) products[index] = product;
+    }
+    notifyListeners();
+    await _write(
+      () => FirebaseFirestore.instance
+          .collection('products')
+          .doc(product.id)
+          .set(product.toMap()),
+    );
+  }
+
+  Future<void> deleteProduct(Product product) async {
+    products.removeWhere((item) => item.id == product.id);
+    notifyListeners();
+    await _write(
+      () => FirebaseFirestore.instance
+          .collection('products')
+          .doc(product.id)
+          .delete(),
+    );
+  }
+
+  Future<void> saveOffer(Offer offer, {required bool isNew}) async {
+    if (isNew) {
+      offers = <Offer>[offer, ...offers];
+    } else {
+      final index = offers.indexWhere((item) => item.id == offer.id);
+      if (index >= 0) offers[index] = offer;
+    }
+    notifyListeners();
+    await _write(
+      () => FirebaseFirestore.instance
+          .collection('offers')
+          .doc(offer.id)
+          .set(offer.toMap()),
+    );
+  }
+
+  Future<void> deleteOffer(Offer offer) async {
+    offers.removeWhere((item) => item.id == offer.id);
+    notifyListeners();
+    await _write(
+      () => FirebaseFirestore.instance
+          .collection('offers')
+          .doc(offer.id)
+          .delete(),
+    );
+  }
+
+  /// Save ONE branch settings document only:
+  /// store_settings/cobblebank or store_settings/delahey.
+  Future<void> saveSettings(String branchId) async {
+    final branchSettings = settingsFor(branchId);
+    settingsByBranch[branchId] = branchSettings;
+    notifyListeners();
+    await _write(
+      () => FirebaseFirestore.instance
+          .collection('store_settings')
+          .doc(branchId)
+          .set(branchSettings.toMap()),
+    );
+  }
+
+  void addSampleData() {
+    final existingIds = products.map((product) => product.id).toSet();
+    for (final product in sampleProducts()) {
+      if (!existingIds.contains(product.id)) products.add(product);
+    }
+    final orderIds = orders.map((order) => order.id).toSet();
+    for (final order in sampleOrders()) {
+      if (!orderIds.contains(order.id)) orders.add(order);
+    }
+    final accountIds =
+        loyaltyAccounts.map((account) => account.customerId).toSet();
+    for (final account in sampleLoyaltyAccounts()) {
+      if (!accountIds.contains(account.customerId)) {
+        loyaltyAccounts.add(account);
+      }
+    }
+    final txIds = loyaltyTransactions.map((tx) => tx.id).toSet();
+    for (final tx in sampleLoyaltyTransactions()) {
+      if (!txIds.contains(tx.id)) loyaltyTransactions.add(tx);
+    }
+    final posIds = posSales.map((sale) => sale.id).toSet();
+    for (final sale in samplePosSales()) {
+      if (!posIds.contains(sale.id)) posSales.add(sale);
+    }
+    final movementIds = stockMovements.map((item) => item.id).toSet();
+    for (final movement in sampleStockMovements()) {
+      if (!movementIds.contains(movement.id)) {
+        stockMovements.add(movement);
+      }
+    }
+    notifyListeners();
+  }
+
+  void removeSampleData() {
+    products.removeWhere((product) => product.isSample);
+    orders.removeWhere((order) => order.isSample);
+    offers.removeWhere((offer) => offer.isSample);
+    stockMovements.removeWhere((movement) => movement.isSample);
+    loyaltyAccounts.removeWhere((account) => account.isSample);
+    loyaltyTransactions.removeWhere((tx) => tx.isSample);
+    posSales.removeWhere((sale) => sale.isSample);
+    notifyListeners();
+  }
+
+  Future<void> _write(Future<void> Function() action) async {
+    if (!kFirebaseConfigured) return;
+    try {
+      await action();
+    } catch (error) {
+      lastError = 'Cloud save failed: $error';
+      notifyListeners();
+    }
+  }
+
+  void _startFirestore() {
+    try {
+      final db = FirebaseFirestore.instance;
+      _subs.add(
+        db.collection('products').snapshots().listen((snapshot) {
+          if (snapshot.docs.isNotEmpty) {
+            products = snapshot.docs
+                .map((doc) => Product.fromMap(doc.id, doc.data()))
+                .toList();
+            notifyListeners();
+          }
+        }, onError: (Object error) {
+          lastError = 'Products load failed: $error';
+          notifyListeners();
+        }),
+      );
+      _subs.add(
+        db.collection('orders').snapshots().listen((snapshot) {
+          if (snapshot.docs.isNotEmpty) {
+            orders = snapshot.docs
+                .map((doc) => ShopOrder.fromMap(doc.id, doc.data()))
+                .toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            notifyListeners();
+          }
+        }, onError: (Object _) {}),
+      );
+      _subs.add(
+        db.collection('offers').snapshots().listen((snapshot) {
+          if (snapshot.docs.isNotEmpty) {
+            offers = snapshot.docs
+                .map((doc) => Offer.fromMap(doc.id, doc.data()))
+                .toList();
+            notifyListeners();
+          }
+        }, onError: (Object _) {}),
+      );
+      _subs.add(
+        db.collection('store_settings').snapshots().listen(
+          (snapshot) {
+            for (final doc in snapshot.docs) {
+              if (kAllBranchIds.contains(doc.id)) {
+                settingsByBranch[doc.id] =
+                    StoreSettings.fromMap(doc.id, doc.data());
+              }
+            }
+            notifyListeners();
+          },
+          onError: (Object _) {},
+        ),
+      );
+      _subs.add(
+        db.collection('loyalty_settings').doc('main').snapshots().listen(
+          (snapshot) {
+            final data = snapshot.data();
+            if (data != null) {
+              loyaltySettings = LoyaltySettings.fromMap(data);
+              notifyListeners();
+            }
+          },
+          onError: (Object _) {},
+        ),
+      );
+      _subs.add(
+        db.collection('loyalty_accounts').snapshots().listen(
+          (snapshot) {
+            loyaltyAccounts = snapshot.docs
+                .map((doc) => LoyaltyAccount.fromMap(doc.id, doc.data()))
+                .toList()
+              ..sort((a, b) => b.pointsBalance.compareTo(a.pointsBalance));
+            notifyListeners();
+          },
+          onError: (Object _) {},
+        ),
+      );
+      _subs.add(
+        db
+            .collection('loyalty_transactions')
+            .orderBy('createdAt', descending: true)
+            .limit(200)
+            .snapshots()
+            .listen(
+          (snapshot) {
+            loyaltyTransactions = snapshot.docs
+                .map((doc) =>
+                    LoyaltyTransaction.fromMap(doc.id, doc.data()))
+                .toList();
+            notifyListeners();
+          },
+          onError: (Object _) {},
+        ),
+      );
+      _subs.add(
+        db
+            .collection('pos_sales')
+            .orderBy('createdAt', descending: true)
+            .limit(300)
+            .snapshots()
+            .listen((snapshot) {
+          posSales = snapshot.docs
+              .map((doc) => PosSale.fromMap(doc.id, doc.data()))
+              .toList();
+          notifyListeners();
+        }, onError: (Object _) {}),
+      );
+      _subs.add(
+        db
+            .collection('stock_movements')
+            .orderBy('createdAt', descending: true)
+            .limit(100)
+            .snapshots()
+            .listen((snapshot) {
+          stockMovements = snapshot.docs
+              .map((doc) => StockMovement.fromMap(doc.id, doc.data()))
+              .toList();
+          notifyListeners();
+        }, onError: (Object _) {}),
+      );
+    } catch (error) {
+      lastError = 'Firebase start failed: $error';
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    super.dispose();
+  }
+}
+
+/// Initialise Firebase only when real Kisaan Foods config is present.
+/// Never crash the app on missing or placeholder config.
+Future<void> initFirebaseIfConfigured() async {
+  if (!kFirebaseConfigured) return;
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (_) {
+    // App continues in sample/local mode; fix config and restart.
+  }
+}
+
+
+/// One reviewed bill line, ready to import. Admin edits these in the
+/// review list; nothing reaches stock until Import is confirmed.
+class BillImportLine {
+  BillImportLine({
+    required this.name,
+    required this.qty,
+    required this.costPrice,
+    required this.sellingPrice,
+    required this.category,
+    this.unit = '',
+    this.barcode,
+  });
+
+  String name;
+  int qty;
+  double costPrice;
+  double sellingPrice;
+  String category;
+  String unit;
+  String? barcode;
+}
+
+class BillImportSummary {
+  const BillImportSummary({
+    required this.created,
+    required this.updated,
+    required this.units,
+  });
+
+  final int created;
+  final int updated;
+  final int units;
+}
