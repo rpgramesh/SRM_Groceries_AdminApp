@@ -150,6 +150,13 @@ class _AdminShellState extends State<AdminShell> {
                   text:
                       'Sample mode: sample data only. Real sign-in switches on with Firebase.',
                 ),
+              if (kFirebaseConfigured && store.catalogLoading)
+                const SampleBanner(text: 'Loading products from Firestore...'),
+              if (kFirebaseConfigured && store.catalogIsEmptyInFirestore)
+                const SampleBanner(
+                  text:
+                      'Firestore products empty. Go to Products and import catalog.',
+                ),
               if (store.lastError != null)
                 SampleBanner(text: store.lastError!),
               Expanded(child: pages[tab]),
@@ -629,6 +636,37 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
+  Future<void> _confirmImportCatalog() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Import catalog to Firestore?'),
+        content: const Text(
+          'This writes the extracted Kisaan products, offers and both '
+          'branch settings to Firestore. It only runs while Firestore '
+          'products are empty. Prices and stock are sample until the '
+          'owner confirms them.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final message = await store.importCatalogToFirestore();
+    if (!mounted || message == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   Widget _productsPage() {
     final query = productSearch.trim().toLowerCase();
     final visible = store.products
@@ -651,6 +689,51 @@ class _AdminShellState extends State<AdminShell> {
       body: Column(
         children: <Widget>[
           Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      !kFirebaseConfigured
+                          ? 'Prototype sample catalog (Firebase not configured)'
+                          : store.catalogLoading
+                              ? 'Loading products from Firestore...'
+                              : store.catalogFromFirestore
+                                  ? 'Products source: Firestore (${store.products.length})'
+                                  : 'Products source: not loaded yet',
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      store.catalogIsEmptyInFirestore
+                          ? 'Firestore is empty, so no prototype products are '
+                              'shown as live. Import the extracted Kisaan '
+                              'catalog once; prices stay labelled sample '
+                              'until owner confirms.'
+                          : 'Customer app reads this same Firestore products '
+                              'collection live.',
+                    ),
+                    if (store.canImportCatalog) ...<Widget>[
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        onPressed: _confirmImportCatalog,
+                        icon: const Icon(Icons.cloud_upload_outlined),
+                        label: const Text('Import catalog to Firestore'),
+                      ),
+                    ],
+                    if (store.importingCatalog) ...<Widget>[
+                      const SizedBox(height: 10),
+                      const LinearProgressIndicator(),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: TextField(
               onChanged: (value) => setState(() => productSearch = value),
@@ -664,8 +747,13 @@ class _AdminShellState extends State<AdminShell> {
             child: visible.isEmpty
                 ? const EmptyState(
                     icon: Icons.inventory_2_outlined,
-                    title: 'No products',
-                    message: 'Add the client real products here.',
+                    title: store.catalogLoading
+                        ? 'Loading Firestore products'
+                        : 'No products',
+                    message: store.catalogIsEmptyInFirestore
+                        ? 'Use Import catalog to Firestore above, or add '
+                            'real products manually.'
+                        : 'Add the client real products here.',
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),

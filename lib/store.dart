@@ -23,13 +23,15 @@ import 'sample_data.dart';
 
 class AdminStore extends ChangeNotifier {
   AdminStore() {
-    products = sampleProducts();
-    offers = sampleOffers();
-    orders = sampleOrders();
-    stockMovements = sampleStockMovements();
-    loyaltyAccounts = sampleLoyaltyAccounts();
-    loyaltyTransactions = sampleLoyaltyTransactions();
-    posSales = samplePosSales();
+    if (!kFirebaseConfigured) {
+      products = sampleProducts();
+      offers = sampleOffers();
+      orders = sampleOrders();
+      stockMovements = sampleStockMovements();
+      loyaltyAccounts = sampleLoyaltyAccounts();
+      loyaltyTransactions = sampleLoyaltyTransactions();
+      posSales = samplePosSales();
+    }
     _loadPaymentProviderSettings();
     if (kFirebaseConfigured) {
       _startFirestore();
@@ -230,6 +232,22 @@ class AdminStore extends ChangeNotifier {
   }
   String? lastError;
   bool checkingAccess = false;
+  bool catalogLoading = kFirebaseConfigured;
+  bool catalogFromFirestore = false;
+  bool offersFromFirestore = false;
+  bool settingsFromFirestore = false;
+  bool ordersFromFirestore = false;
+  bool importingCatalog = false;
+  String? catalogError;
+
+  bool get catalogIsEmptyInFirestore =>
+      catalogFromFirestore && products.isEmpty;
+  bool get canImportCatalog =>
+      kFirebaseConfigured &&
+      isManager &&
+      catalogFromFirestore &&
+      products.isEmpty &&
+      !importingCatalog;
 
   final List<StreamSubscription<dynamic>> _subs =
       <StreamSubscription<dynamic>>[];
@@ -1585,6 +1603,90 @@ class AdminStore extends ChangeNotifier {
     );
   }
 
+  /// One-time manager seed of the extracted Kisaan catalog into the
+  /// live Firestore project. Refuses to run when products already
+  /// exist, so it can never overwrite real prices or stock.
+  Future<String?> importCatalogToFirestore() async {
+    if (!kFirebaseConfigured) {
+      return 'Firebase is not configured in this build.';
+    }
+    if (!isManager) {
+      return 'Only a manager can import the catalog to Firestore.';
+    }
+    if (importingCatalog) return 'Catalog import is already running.';
+    importingCatalog = true;
+    notifyListeners();
+    try {
+      final db = FirebaseFirestore.instance;
+      final existing = await db.collection('products').limit(1).get();
+      if (existing.docs.isNotEmpty) {
+        return 'Firestore already has products. Import stopped so real '
+            'prices and stock are not overwritten.';
+      }
+      final catalog = sampleProducts();
+      final catalogOffers = sampleOffers();
+      final writes = <Future<void> Function(WriteBatch)>[];
+      for (final product in catalog) {
+        writes.add((batch) async {
+          batch.set(db.collection('products').doc(product.id), <String, dynamic>{
+            ...product.toMap(),
+            'catalogSource': 'extracted-kisaan-catalog',
+            'priceStatus': 'sample-price-needs-owner-check',
+            'importedBy': user?.uid ?? '',
+            'importedAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        });
+      }
+      for (final offer in catalogOffers) {
+        writes.add((batch) async {
+          batch.set(db.collection('offers').doc(offer.id), <String, dynamic>{
+            ...offer.toMap(),
+            'catalogSource': 'extracted-kisaan-catalog',
+            'importedBy': user?.uid ?? '',
+            'importedAt': FieldValue.serverTimestamp(),
+          });
+        });
+      }
+      for (final entry in defaultBranchSettings().entries) {
+        writes.add((batch) async {
+          batch.set(
+            db.collection('store_settings').doc(entry.key),
+            <String, dynamic>{
+              ...entry.value.toMap(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        });
+      }
+      writes.add((batch) async {
+        batch.set(
+          db.collection('loyalty_settings').doc('main'),
+          loyaltySettings.toMap(),
+          SetOptions(merge: true),
+        );
+      });
+      // Firestore batches are capped at 500 writes; chunk safely.
+      for (var start = 0; start < writes.length; start += 400) {
+        final batch = db.batch();
+        final end = start + 400 > writes.length ? writes.length : start + 400;
+        for (var i = start; i < end; i++) {
+          await writes[i](batch);
+        }
+        await batch.commit();
+      }
+      return 'Imported ${catalog.length} products, ${catalogOffers.length} '
+          'offers and both branch settings to Firestore. Prices are '
+          'still labelled sample until the owner confirms them.';
+    } catch (error) {
+      return 'Catalog import failed: $error';
+    } finally {
+      importingCatalog = false;
+      notifyListeners();
+    }
+  }
+
   void addSampleData() {
     final existingIds = products.map((product) => product.id).toSet();
     for (final product in sampleProducts()) {
@@ -1644,41 +1746,50 @@ class AdminStore extends ChangeNotifier {
       final db = FirebaseFirestore.instance;
       _subs.add(
         db.collection('products').snapshots().listen((snapshot) {
-          if (snapshot.docs.isNotEmpty) {
-            products = snapshot.docs
-                .map((doc) => Product.fromMap(doc.id, doc.data()))
-                .toList();
-            notifyListeners();
-          }
+          products = snapshot.docs
+              .map((doc) => Product.fromMap(doc.id, doc.data()))
+              .toList()
+            ..sort((a, b) => a.name.compareTo(b.name));
+          catalogLoading = false;
+          catalogFromFirestore = true;
+          catalogError = null;
+          notifyListeners();
         }, onError: (Object error) {
-          lastError = 'Products load failed: $error';
+          catalogLoading = false;
+          catalogError = 'Products could not load from Firestore: $error';
+          lastError = catalogError;
           notifyListeners();
         }),
       );
       _subs.add(
         db.collection('orders').snapshots().listen((snapshot) {
-          if (snapshot.docs.isNotEmpty) {
-            orders = snapshot.docs
-                .map((doc) => ShopOrder.fromMap(doc.id, doc.data()))
-                .toList()
-              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-            notifyListeners();
-          }
-        }, onError: (Object _) {}),
+          orders = snapshot.docs
+              .map((doc) => ShopOrder.fromMap(doc.id, doc.data()))
+              .toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          ordersFromFirestore = true;
+          notifyListeners();
+        }, onError: (Object error) {
+          lastError = 'Orders load failed: $error';
+          notifyListeners();
+        }),
       );
       _subs.add(
         db.collection('offers').snapshots().listen((snapshot) {
-          if (snapshot.docs.isNotEmpty) {
-            offers = snapshot.docs
-                .map((doc) => Offer.fromMap(doc.id, doc.data()))
-                .toList();
-            notifyListeners();
-          }
-        }, onError: (Object _) {}),
+          offers = snapshot.docs
+              .map((doc) => Offer.fromMap(doc.id, doc.data()))
+              .toList();
+          offersFromFirestore = true;
+          notifyListeners();
+        }, onError: (Object error) {
+          lastError = 'Offers load failed: $error';
+          notifyListeners();
+        }),
       );
       _subs.add(
         db.collection('store_settings').snapshots().listen(
           (snapshot) {
+            settingsFromFirestore = snapshot.docs.isNotEmpty;
             for (final doc in snapshot.docs) {
               if (kAllBranchIds.contains(doc.id)) {
                 settingsByBranch[doc.id] =
@@ -1758,7 +1869,9 @@ class AdminStore extends ChangeNotifier {
         }, onError: (Object _) {}),
       );
     } catch (error) {
-      lastError = 'Firebase start failed: $error';
+      catalogLoading = false;
+      catalogError = 'Firebase start failed: $error';
+      lastError = catalogError;
     }
   }
 
