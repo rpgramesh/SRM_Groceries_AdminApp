@@ -261,21 +261,40 @@ class _AdminShellState extends State<AdminShell> {
   Widget _statCard(String label, String value, IconData icon) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.all(10),
+        child: Row(
           children: <Widget>[
-            Icon(icon, color: kGold, size: 28),
-            const SizedBox(height: 10),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                color: kGreen,
+            CircleAvatar(
+              radius: 19,
+              backgroundColor: const Color(0xFFF3E8C8),
+              child: Icon(icon, color: kGold, size: 21),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 19,
+                      height: 1.05,
+                      fontWeight: FontWeight.w900,
+                      color: kGreen,
+                    ),
+                  ),
+                  Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kMuted, fontSize: 11.5),
+                  ),
+                ],
               ),
             ),
-            Text(label, style: const TextStyle(color: kMuted)),
           ],
         ),
       ),
@@ -305,29 +324,32 @@ class _AdminShellState extends State<AdminShell> {
   Widget _dashboardPage() {
     final lowStock = store.lowStockFor(branchFilter);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       children: <Widget>[
         _branchFilterChips(),
-        const SizedBox(height: 14),
+        const SizedBox(height: 8),
         for (final branch in kBranches)
           if (branchFilter == 'all' || branchFilter == branch.id)
             Padding(
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(bottom: 3),
               child: Text(
                 '${branch.name}: '
                 '${store.settingsFor(branch.id).openNow ? 'open now' : 'closed now'} '
                 '- ${branch.address} - ${branch.hoursLabel}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 1.35,
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 8,
+          mainAxisExtent: 72,
           children: <Widget>[
             _statCard('Sales today', money(store.todaySalesFor(branchFilter)),
                 Icons.payments),
@@ -383,13 +405,17 @@ class _AdminShellState extends State<AdminShell> {
         else
           for (final row in lowStock)
             Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.only(bottom: 6),
               child: Card(
                 child: ListTile(
+                  dense: true,
                   onTap: () => setState(() => tab = 4),
+                  visualDensity: VisualDensity.compact,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                   leading: Text(
                     row.product.emoji,
-                    style: const TextStyle(fontSize: 26),
+                    style: const TextStyle(fontSize: 22),
                   ),
                   title: Text(row.product.name),
                   subtitle: Text(
@@ -397,6 +423,7 @@ class _AdminShellState extends State<AdminShell> {
                     '${row.product.category} - ${row.product.unit}',
                   ),
                   trailing: Chip(
+                    visualDensity: VisualDensity.compact,
                     label: Text('Stock ${row.product.stockAt(row.branchId)}'),
                   ),
                 ),
@@ -405,10 +432,10 @@ class _AdminShellState extends State<AdminShell> {
         const SectionTitle(title: 'Sample data'),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(10),
             child: Wrap(
-              spacing: 10,
-              runSpacing: 10,
+              spacing: 8,
+              runSpacing: 8,
               children: <Widget>[
                 OutlinedButton.icon(
                   onPressed: store.addSampleData,
@@ -1933,9 +1960,9 @@ class _AdminShellState extends State<AdminShell> {
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 1.35,
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 8,
+          mainAxisExtent: 72,
           children: <Widget>[
             _statCard('Members', '${store.loyaltyAccounts.length}',
                 Icons.card_membership),

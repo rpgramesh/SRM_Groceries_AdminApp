@@ -43,7 +43,8 @@ ThemeData kisaanTheme() {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(999),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        visualDensity: VisualDensity.compact,
       ),
     ),
     chipTheme: base.chipTheme.copyWith(
@@ -56,8 +57,13 @@ ThemeData kisaanTheme() {
       backgroundColor: Colors.white,
       side: const BorderSide(color: Color(0xFFE8DCC0)),
       showCheckmark: false,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+      visualDensity: VisualDensity.compact,
     ),
     inputDecorationTheme: InputDecorationTheme(
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(
@@ -74,19 +80,23 @@ ThemeData kisaanTheme() {
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
+      height: 64,
       backgroundColor: Colors.white,
       indicatorColor: const Color(0xFFF3E8C8),
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
-          fontSize: 12,
+          fontSize: 10.5,
           fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
           color: selected ? kGreen : kMuted,
         );
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
-        return IconThemeData(color: selected ? kGreen : kMuted);
+        return IconThemeData(
+          color: selected ? kGreen : kMuted,
+          size: 21,
+        );
       }),
     ),
   );
@@ -101,18 +111,18 @@ class SampleBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       color: const Color(0xFFF3E8C8),
       child: Row(
         children: <Widget>[
-          const Icon(Icons.info_outline, size: 18, color: kGreen),
-          const SizedBox(width: 8),
+          const Icon(Icons.info_outline, size: 16, color: kGreen),
+          const SizedBox(width: 6),
           Expanded(
             child: Text(
               text,
               style: const TextStyle(
                 color: kGreen,
-                fontSize: 12.5,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -132,14 +142,14 @@ class SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
       child: Row(
         children: <Widget>[
           Expanded(
             child: Text(
               title,
               style: const TextStyle(
-                fontSize: 18,
+                fontSize: 16,
                 fontWeight: FontWeight.w900,
                 color: kGreen,
               ),

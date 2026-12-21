@@ -1074,9 +1074,9 @@ class _PosPageState extends State<PosPage> {
             itemCount: products.length,
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 190,
-              mainAxisExtent: 132,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 10,
+              mainAxisExtent: 112,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
             ),
             itemBuilder: (context, index) {
               final product = products[index];
@@ -1086,13 +1086,13 @@ class _PosPageState extends State<PosPage> {
                   borderRadius: BorderRadius.circular(16),
                   onTap: () => _addProduct(product),
                   child: Padding(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(10),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
                           product.emoji,
-                          style: const TextStyle(fontSize: 24),
+                          style: const TextStyle(fontSize: 20),
                         ),
                         const SizedBox(height: 4),
                         Text(
