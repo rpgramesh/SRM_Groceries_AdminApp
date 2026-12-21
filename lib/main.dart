@@ -2,6 +2,7 @@
 // Run: flutter run -d chrome --web-port 7361
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'app_theme.dart';
@@ -106,6 +107,35 @@ class _AdminShellState extends State<AdminShell> {
               ],
             ),
             actions: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => setState(() => tab = 8),
+                  child: Tooltip(
+                    message:
+                        '${store.accountName} - ${store.staffRole ?? 'staff'}',
+                    child: CircleAvatar(
+                      radius: 17,
+                      backgroundColor: kGold,
+                      backgroundImage: store.user?.photoURL != null &&
+                              store.user!.photoURL!.isNotEmpty
+                          ? NetworkImage(store.user!.photoURL!)
+                          : null,
+                      child: store.user?.photoURL == null ||
+                              store.user!.photoURL!.isEmpty
+                          ? Text(
+                              store.accountName.isEmpty
+                                  ? 'K'
+                                  : store.accountName[0].toUpperCase(),
+                              style: const TextStyle(
+                                  color: kGreen,
+                                  fontWeight: FontWeight.w900))
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
               IconButton(
                 tooltip: 'Sign out',
                 onPressed: store.signOut,
@@ -2027,6 +2057,130 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
+
+  Widget _accountDetailRow(IconData icon, String label, String value,
+      {VoidCallback? onCopy}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, size: 19, color: kGold),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 112,
+            child: Text(label,
+                style: const TextStyle(
+                    color: kMuted, fontWeight: FontWeight.w700)),
+          ),
+          Expanded(
+            child: Text(value.isEmpty ? '-' : value,
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          if (onCopy != null)
+            IconButton(
+              tooltip: 'Copy UID',
+              visualDensity: VisualDensity.compact,
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy, size: 18),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _accountCard() {
+    final user = store.user;
+    final name = store.accountName;
+    final photo = user?.photoURL;
+    final uid = user?.uid ?? '';
+    final maskedUid = uid.length > 10
+        ? '${uid.substring(0, 6)}...${uid.substring(uid.length - 4)}'
+        : uid;
+    final role = store.staffRole ?? 'staff';
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text('Signed-in account',
+                style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: kGreen)),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                CircleAvatar(
+                  radius: 30,
+                  backgroundColor: kGreen,
+                  backgroundImage:
+                      photo != null && photo.isNotEmpty ? NetworkImage(photo) : null,
+                  child: photo == null || photo.isEmpty
+                      ? Text(name.isEmpty ? 'K' : name[0].toUpperCase(),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900))
+                      : null,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(name,
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.w900)),
+                      Text(store.accountEmail,
+                          style: const TextStyle(color: kMuted)),
+                    ],
+                  ),
+                ),
+                Chip(
+                  avatar: const Icon(Icons.verified_user, size: 17),
+                  label: Text(role[0].toUpperCase() + role.substring(1)),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            _accountDetailRow(Icons.person_outline, 'Name', name),
+            _accountDetailRow(Icons.email_outlined, 'Email', store.accountEmail),
+            _accountDetailRow(Icons.badge_outlined, 'Role', role),
+            _accountDetailRow(
+                Icons.login_outlined, 'Provider', store.accountProvider),
+            _accountDetailRow(Icons.storefront_outlined, 'Branch access',
+                store.accountBranchAccess),
+            _accountDetailRow(
+                Icons.check_circle_outline,
+                'Status',
+                store.enteredSampleMode
+                    ? 'Sample mode'
+                    : store.staffActive == false
+                        ? 'Inactive'
+                        : 'Active'),
+            if (uid.isNotEmpty)
+              _accountDetailRow(Icons.fingerprint, 'UID', maskedUid,
+                  onCopy: () async {
+                await Clipboard.setData(ClipboardData(text: uid));
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('UID copied.')),
+                );
+              }),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: store.signOut,
+              icon: const Icon(Icons.logout),
+              label: const Text('Sign out'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _settingsPage() {
     final branch = branchById(settingsBranchId);
     final settings = store.settingsFor(settingsBranchId);
@@ -2035,6 +2189,8 @@ class _AdminShellState extends State<AdminShell> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        _accountCard(),
+        const SizedBox(height: 16),
         const Text(
           'Store settings',
           style: TextStyle(

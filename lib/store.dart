@@ -86,6 +86,49 @@ class AdminStore extends ChangeNotifier {
       settingsByBranch[branchId] ?? StoreSettings.forBranch(branchId);
   bool enteredSampleMode = false;
   String? staffRole;
+  String? staffName;
+  String? staffEmail;
+  List<String> staffBranchIds = <String>[];
+  bool? staffActive;
+
+  String get accountName {
+    final name = staffName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    final displayName = user?.displayName?.trim();
+    if (displayName != null && displayName.isNotEmpty) return displayName;
+    return enteredSampleMode ? 'Sample manager' : 'Kisaan staff';
+  }
+
+  String get accountEmail =>
+      staffEmail ?? user?.email ?? (enteredSampleMode ? 'Sample mode' : '');
+
+  String get accountProvider {
+    final providers = user?.providerData
+            .map((info) => info.providerId)
+            .toList() ??
+        <String>[];
+    if (providers.contains('google.com')) return 'Google';
+    if (providers.contains('facebook.com')) return 'Facebook';
+    if (providers.contains('password')) return 'Email';
+    switch (authProviderLabel) {
+      case 'google':
+        return 'Google';
+      case 'facebook':
+        return 'Facebook';
+      case 'email':
+        return 'Email';
+      default:
+        return enteredSampleMode ? 'Sample' : authProviderLabel;
+    }
+  }
+
+  String get accountBranchAccess {
+    if (staffBranchIds.isEmpty) return 'Cobblebank + Delahey';
+    return staffBranchIds
+        .map((id) => branchById(id).name)
+        .toSet()
+        .join(' + ');
+  }
 
   /// google | facebook | email | sample
   String authProviderLabel = 'sample';
@@ -331,6 +374,10 @@ class AdminStore extends ChangeNotifier {
   void enterSampleMode() {
     enteredSampleMode = true;
     staffRole = 'manager';
+    staffName = 'Sample manager';
+    staffEmail = 'Sample mode';
+    staffBranchIds = <String>[];
+    staffActive = true;
     authProviderLabel = 'sample';
     notifyListeners();
   }
@@ -366,14 +413,33 @@ class AdminStore extends ChangeNotifier {
     if (uid == null) return 'Sign-in failed. Try again.';
     final staffDoc =
         await FirebaseFirestore.instance.collection('staff').doc(uid).get();
-    final role = staffDoc.data()?['role']?.toString();
+    final data = staffDoc.data();
+    final role = data?['role']?.toString();
     if (role != 'manager' && role != 'staff') {
       staffRole = null;
+      staffName = null;
+      staffEmail = null;
+      staffBranchIds = <String>[];
+      staffActive = null;
       await FirebaseAuth.instance.signOut();
       return 'No staff access for this account. Ask the manager to '
           'create staff/$uid with role manager or staff in Firestore.';
     }
     staffRole = role;
+    staffName = data?['name']?.toString();
+    staffEmail = data?['email']?.toString();
+    final branches = data?['branchIds'] ?? data?['branches'];
+    staffBranchIds = branches is List
+        ? branches.map((value) => value.toString()).toList()
+        : <String>[];
+    final active = data?['active'];
+    staffActive = active is bool
+        ? active
+        : active?.toString().toLowerCase() == 'true'
+            ? true
+            : active?.toString().toLowerCase() == 'false'
+                ? false
+                : null;
     authProviderLabel = provider;
     notifyListeners();
     return null;
@@ -476,6 +542,10 @@ class AdminStore extends ChangeNotifier {
   Future<void> signOut() async {
     enteredSampleMode = false;
     staffRole = null;
+    staffName = null;
+    staffEmail = null;
+    staffBranchIds = <String>[];
+    staffActive = null;
     authProviderLabel = 'sample';
     if (kFirebaseConfigured) {
       try {
