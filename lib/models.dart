@@ -18,6 +18,7 @@ const List<String> kCategories = <String>[
   'Fresh Vegetables',
   'Tea/Coffee & Drinks',
   'Household',
+  'Festival',
 ];
 
 const String kStoreName = 'Kisaan Foods';

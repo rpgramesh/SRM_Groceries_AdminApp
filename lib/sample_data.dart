@@ -3,8 +3,8 @@
 // Product and brand names below were extracted from the client's own
 // public Instagram posts (@kisaanfoods_cobblebank) and public listings.
 // See EXTRACTED_DATA.md at the package root for every source.
-// Prices, pack sizes, stock and branch availability are SAMPLE values for
-// the client demo only - no real prices were found in public sources.
+// Prices, pack sizes, stock and branch availability are SAMPLE values
+// except Painted Matki Diya A$13.95 shown in a festival source post.
 // Sample prices must never be charged to a real customer.
 
 import 'models.dart';
@@ -193,10 +193,85 @@ List<Product> sampleProducts() {
         '🫙'),
     p('ext-tide', 'Tide Detergent', 'Household', 'pack', 14.99, '🧺'),
     // Festival - extracted seasonal range.
-    p('ext-rakhi', 'Rakhis and Rakhi Gift Boxes', 'Snacks & Biscuits',
+    p('ext-rakhi', 'Rakhis and Rakhi Gift Boxes', 'Festival',
         'each', 9.99, '🎀', cobblebankStock: 20, delaheyStock: 12),
-    p('ext-toran', 'Festival Torans and Decorations', 'Household', 'each',
+    p('ext-toran', 'Festival Torans and Decorations', 'Festival', 'each',
         12.99, '🏵️'),
+
+    // Festival / fasting / eggless bakery - extracted 2026-12-22 from
+    // Kisaan Facebook/Instagram festival posts. Prices sample except
+    // Painted Matki Diya A$13.95 shown in source post.
+    p('ext-viya-rajgira', 'Viya Rajgira Amaranth Flour', 'Atta & Rice',
+        '500 g', 5.99, '🌾'),
+    p('ext-desi-samak', 'Desi Samak Rice', 'Atta & Rice', '500 g', 5.49,
+        '🍚'),
+    p('ext-shubh-samo', 'Shubh Samo Moriya', 'Atta & Rice', '500 g', 5.49,
+        '🌾'),
+    p('ext-viya-kuttu', 'Viya Kuttu Buckwheat Flour', 'Atta & Rice',
+        '500 g', 5.99, '🌾'),
+    p('ext-sehaj-singharra', 'Sehaj Singharra Atta', 'Atta & Rice',
+        '500 g', 5.99, '🌾'),
+    p('ext-viya-moraiyo', 'Viya Moraiyo-Samo Flour', 'Atta & Rice',
+        '500 g', 5.49, '🌾'),
+    p('ext-desi-sabudana', 'Desi Sabudana', 'Atta & Rice', '500 g', 4.99,
+        '⚪'),
+    p('ext-lof-fasting-chips', 'LOF Fasting Potato Chips',
+        'Snacks & Biscuits', 'pack', 3.99, '🥔'),
+    p('ext-royal-gold-aloo', "Sam's Royal Gold Aloo Masala Chips",
+        'Snacks & Biscuits', 'pack', 3.99, '🥔'),
+    p('ext-avinyam-sabudana-papad', 'Avinyam Sabudana Papad',
+        'Snacks & Biscuits', 'pack', 4.49, '🫓'),
+    p('ext-mothers-sabudana-papad', "Mother's Recipe Sabudana Papad",
+        'Snacks & Biscuits', 'pack', 4.49, '🫓'),
+    p('ext-mothers-potato-papad', "Mother's Recipe Potato Papad",
+        'Snacks & Biscuits', 'pack', 4.49, '🫓'),
+    p('ext-vinayak-sabudana-papad', 'Vinayak Sabudana Papad',
+        'Snacks & Biscuits', 'pack', 4.29, '🫓'),
+    p('ext-round-mathi', 'Round Mathi Plates (Karwa Chauth)',
+        'Snacks & Biscuits', 'pack', 6.99, '🫓'),
+    p('ext-karwa-mathi', 'Karwa Chauth Mathi', 'Snacks & Biscuits',
+        'pack', 6.49, '🫓'),
+    p('ext-feniya', 'Feniya', 'Snacks & Biscuits', 'pack', 6.99, '🍬'),
+    p('ext-wirsa-sugar-candy', 'WIRSA Sugar Candy', 'Snacks & Biscuits',
+        'pack', 4.99, '🍬'),
+    p('ext-mathri', 'Mathri Snacks', 'Snacks & Biscuits', 'pack', 5.49,
+        '🥨'),
+    p('ext-indian-sweets-tub', 'Indian Sweets Tub', 'Snacks & Biscuits',
+        'tub', 12.99, '🍮'),
+    p('ext-eggless-chocolate-cake', 'Eggless Chocolate Cake',
+        'Dairy & Fresh', 'each', 29.99, '🎂',
+        branchIds: cobblebankOnly, cobblebankStock: 4),
+    p('ext-eggless-vanilla-cake', 'Eggless Vanilla Cake with Sprinkles',
+        'Dairy & Fresh', 'each', 27.99, '🎂',
+        branchIds: cobblebankOnly, cobblebankStock: 4),
+    p('ext-eggless-redvelvet-cake', 'Eggless Red Velvet Cake',
+        'Dairy & Fresh', 'each', 31.99, '🎂',
+        branchIds: cobblebankOnly, cobblebankStock: 4),
+    p('ext-red-velvet-chunri', 'Red Velvet Chunri', 'Festival', 'each',
+        9.99, '🧣'),
+    p('ext-painted-matki-diya', 'Painted Matki Diya', 'Festival', 'each',
+        13.95, '🪔'),
+    p('ext-kumkum-jar', 'Kumkum Jar', 'Festival', 'each', 4.99, '🔴'),
+    p('ext-mata-shringar-bangles', 'Mata Ka Shringar Bangles',
+        'Festival', 'set', 12.99, '⭕'),
+    p('ext-glass-bangles', 'Glass Bangles', 'Festival', 'set', 9.99,
+        '⭕'),
+    p('ext-puja-thali', 'Puja Thali', 'Festival', 'each', 14.99, '🪔'),
+    p('ext-decorated-pot', 'Decorated Red and Gold Pot', 'Festival',
+        'each', 16.99, '🏺'),
+    p('ext-clay-diya', 'Traditional Clay Diya', 'Festival', 'pack',
+        6.99, '🪔'),
+    p('ext-clay-diya-set', 'Painted Clay Diya Set', 'Festival', 'set',
+        12.99, '🪔'),
+    p('ext-peacock-diya-stand', 'Metal Peacock Diya Stand', 'Festival',
+        'each', 19.99, '🪔'),
+    p('ext-temple-diya-set', 'Temple Diya Set', 'Festival', 'set', 17.99,
+        '🪔'),
+    p('ext-flower-garland', 'Artificial Flower Garland', 'Festival',
+        'each', 8.99, '🌼'),
+    p('ext-rangoli-kit', 'Rangoli Kit', 'Festival', 'kit', 9.99, '🎨'),
+    p('ext-rangoli-colour', 'Rangoli Colour Powder', 'Festival', 'pack',
+        6.99, '🎨'),
   ];
 }
 

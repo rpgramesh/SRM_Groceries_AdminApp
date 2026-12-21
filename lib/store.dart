@@ -246,7 +246,6 @@ class AdminStore extends ChangeNotifier {
       kFirebaseConfigured &&
       isManager &&
       catalogFromFirestore &&
-      products.isEmpty &&
       !importingCatalog;
 
   final List<StreamSubscription<dynamic>> _subs =
@@ -1603,9 +1602,9 @@ class AdminStore extends ChangeNotifier {
     );
   }
 
-  /// One-time manager seed of the extracted Kisaan catalog into the
-  /// live Firestore project. Refuses to run when products already
-  /// exist, so it can never overwrite real prices or stock.
+  /// Manager seed/update of the extracted Kisaan catalog into the
+  /// live Firestore project. Adds only missing product/offer ids, so
+  /// it can never overwrite real prices or stock already in Firestore.
   Future<String?> importCatalogToFirestore() async {
     if (!kFirebaseConfigured) {
       return 'Firebase is not configured in this build.';
@@ -1618,20 +1617,30 @@ class AdminStore extends ChangeNotifier {
     notifyListeners();
     try {
       final db = FirebaseFirestore.instance;
-      final existing = await db.collection('products').limit(1).get();
-      if (existing.docs.isNotEmpty) {
-        return 'Firestore already has products. Import stopped so real '
-            'prices and stock are not overwritten.';
+      final existingSnap = await db.collection('products').get();
+      final existingIds = existingSnap.docs.map((d) => d.id).toSet();
+      final catalog = sampleProducts()
+          .where((product) => !existingIds.contains(product.id))
+          .toList();
+      final existingOffers = await db.collection('offers').get();
+      final existingOfferIds =
+          existingOffers.docs.map((d) => d.id).toSet();
+      final catalogOffers = sampleOffers()
+          .where((offer) => !existingOfferIds.contains(offer.id))
+          .toList();
+      if (catalog.isEmpty && catalogOffers.isEmpty) {
+        return 'Firestore catalog is already up to date. No products '
+            'were overwritten.';
       }
-      final catalog = sampleProducts();
-      final catalogOffers = sampleOffers();
       final writes = <Future<void> Function(WriteBatch)>[];
       for (final product in catalog) {
         writes.add((batch) async {
           batch.set(db.collection('products').doc(product.id), <String, dynamic>{
             ...product.toMap(),
             'catalogSource': 'extracted-kisaan-catalog',
-            'priceStatus': 'sample-price-needs-owner-check',
+            'priceStatus': product.id == 'ext-painted-matki-diya'
+                ? 'source-price-shown-13.95-owner-confirm'
+                : 'sample-price-needs-owner-check',
             'importedBy': user?.uid ?? '',
             'importedAt': FieldValue.serverTimestamp(),
             'updatedAt': FieldValue.serverTimestamp(),
@@ -1676,9 +1685,10 @@ class AdminStore extends ChangeNotifier {
         }
         await batch.commit();
       }
-      return 'Imported ${catalog.length} products, ${catalogOffers.length} '
-          'offers and both branch settings to Firestore. Prices are '
-          'still labelled sample until the owner confirms them.';
+      return 'Added ${catalog.length} missing products and '
+          '${catalogOffers.length} offers to Firestore. Existing '
+          'products were not overwritten. Prices are labelled sample '
+          'until the owner confirms them, except Painted Matki Diya.';
     } catch (error) {
       return 'Catalog import failed: $error';
     } finally {

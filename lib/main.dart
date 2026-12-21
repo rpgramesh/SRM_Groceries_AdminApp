@@ -642,10 +642,10 @@ class _AdminShellState extends State<AdminShell> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Import catalog to Firestore?'),
         content: const Text(
-          'This writes the extracted Kisaan products, offers and both '
-          'branch settings to Firestore. It only runs while Firestore '
-          'products are empty. Prices and stock are sample until the '
-          'owner confirms them.',
+          'This adds missing extracted Kisaan products and offers to '
+          'Firestore and merges branch settings. Existing products, '
+          'prices and stock are not overwritten. Prices are sample '
+          'until owner confirms, except Painted Matki Diya A\$13.95.',
         ),
         actions: <Widget>[
           TextButton(
@@ -721,7 +721,7 @@ class _AdminShellState extends State<AdminShell> {
                       FilledButton.icon(
                         onPressed: _confirmImportCatalog,
                         icon: const Icon(Icons.cloud_upload_outlined),
-                        label: const Text('Import catalog to Firestore'),
+                        label: const Text('Import / add missing catalog'),
                       ),
                     ],
                     if (store.importingCatalog) ...<Widget>[

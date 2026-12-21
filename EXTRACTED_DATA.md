@@ -117,3 +117,42 @@ values (see next section) - no real prices were found in any source.
   "coming soon" card with no points balance - no fake rewards.
 - No product photos were downloaded. Product tiles use category icons
   with the exact logo as fallback. Client product photos still needed.
+
+## Update 2026-12-22 - full extraction recheck
+
+- Website https://kisaanfoods.com checked again 2026-12-22: still
+  unavailable / failed to load, no menu/products/prices extracted.
+- Google/directory listings confirm Cobblebank and Delahey branches,
+  hours and phones, but no product prices.
+- Delivery platforms: no Kisaan Foods Cobblebank/Delahey Uber Eats,
+  DoorDash or Menulog listing found in search on 2026-12-22.
+- Instagram/Facebook festival and bakery posts added 36 products:
+  fasting flours/rice (Viya Rajgira, Desi Samak, Shubh Samo Moriya,
+  Viya Kuttu, Sehaj Singharra, Viya Moraiyo-Samo, Desi Sabudana),
+  fasting snacks/papads (LOF, Sam's Royal Gold, Avinyam,
+  Mother's Recipe, Vinayak, Round Mathi Plates, Karwa Chauth Mathi,
+  Feniya, WIRSA Sugar Candy, Mathri, Indian Sweets Tub),
+  eggless cakes (Chocolate, Vanilla Sprinkles, Red Velvet, Cobblebank),
+  and Festival items (Red Velvet Chunri, Painted Matki Diya, Kumkum
+  Jar, Mata Ka Shringar Bangles, Glass Bangles, Puja Thali, Decorated
+  Pot, Clay Diya, Painted Clay Diya Set, Metal Peacock Diya Stand,
+  Temple Diya Set, Artificial Flower Garland, Rangoli Kit, Rangoli
+  Colour Powder).
+  Sources:
+  https://www.instagram.com/p/Dek9U_HATHU/
+  https://www.instagram.com/reel/Dek7yJdhsAn/
+  https://www.facebook.com/reel/2302540143863921/
+  https://www.facebook.com/groups/meltoncommunityhub/permalink/4492861957629045/
+  https://www.facebook.com/groups/640272446917528/permalink/2068182524126506/
+- Catalog count now 109 products: 107 extracted + 2 labelled frozen
+  sample placeholders. Categories: Atta & Rice 14, Spices & Masala 8,
+  Dairy & Fresh 15, Snacks & Biscuits 27, Frozen 2, Fresh Vegetables 9,
+  Tea/Coffee & Drinks 13, Household 5, Festival 16.
+- Real price found: Painted Matki Diya A$13.95 in festival post.
+  All other 106 extracted prices and 2 sample prices are SAMPLE,
+  labelled, owner must confirm before charging.
+- No product photos downloaded (copyright). Logo/category fallback only.
+- Machine-readable dataset: catalog_extracted.json with source, branch,
+  category, size, price and priceStatus for every product.
+- Admin Import now adds missing catalog ids only and never overwrites
+  existing Firestore products/prices/stock.

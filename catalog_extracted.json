@@ -1,0 +1,1531 @@
+{
+  "generated": "2026-12-22",
+  "website": "https://kisaanfoods.com unavailable on check 2026-12-22, no product data extracted",
+  "deliveryPlatforms": "No Kisaan Foods Cobblebank/Delahey Uber Eats/DoorDash/Menulog listing found in search 2026-12-22",
+  "count": 109,
+  "extractedCount": 107,
+  "samplePlaceholderCount": 2,
+  "realPriceCount": 1,
+  "products": [
+    {
+      "id": "ext-aashirvaad-atta",
+      "name": "Aashirvaad Atta",
+      "category": "Atta & Rice",
+      "size": "10 kg",
+      "price": 19.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-aashirvaad-multigrain",
+      "name": "Aashirvaad Atta with Multigrains",
+      "category": "Atta & Rice",
+      "size": "5 kg",
+      "price": 14.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-aashirvaad-sharbati",
+      "name": "Aashirvaad Select Sharbati Atta",
+      "category": "Atta & Rice",
+      "size": "5 kg",
+      "price": 15.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-daawat-biryani",
+      "name": "Daawat Biryani Basmati Rice",
+      "category": "Atta & Rice",
+      "size": "5 kg",
+      "price": 21.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-daawat-rozana",
+      "name": "Daawat Rozana Rice",
+      "category": "Atta & Rice",
+      "size": "5 kg",
+      "price": 16.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-devnayee-rice",
+      "name": "Devnayee Rice",
+      "category": "Atta & Rice",
+      "size": "5 kg",
+      "price": 15.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-tata-toor-dal",
+      "name": "Tata Sampann Toor Dal",
+      "category": "Atta & Rice",
+      "size": "1 kg",
+      "price": 5.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mdh-kitchen-king",
+      "name": "MDH Kitchen King Masala",
+      "category": "Spices & Masala",
+      "size": "100 g",
+      "price": 3.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mdh-kashmiri",
+      "name": "MDH Kashmiri Mirch Red Chilli Powder",
+      "category": "Spices & Masala",
+      "size": "100 g",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-everest-garam",
+      "name": "Everest Garam Masala",
+      "category": "Spices & Masala",
+      "size": "100 g",
+      "price": 3.79,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-everest-chaat",
+      "name": "Everest Chaat Masala",
+      "category": "Spices & Masala",
+      "size": "100 g",
+      "price": 2.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-aachi-sambar",
+      "name": "Aachi Sambar Powder",
+      "category": "Spices & Masala",
+      "size": "200 g",
+      "price": 4.29,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-tata-salt",
+      "name": "Tata Salt",
+      "category": "Spices & Masala",
+      "size": "1 kg",
+      "price": 2.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-catch-salt",
+      "name": "Catch Table Salt",
+      "category": "Spices & Masala",
+      "size": "1 kg",
+      "price": 2.29,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-aashirvaad-salt",
+      "name": "Aashirvaad Iodised Salt",
+      "category": "Spices & Masala",
+      "size": "1 kg",
+      "price": 2.39,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-amul-curd",
+      "name": "Amul Curd",
+      "category": "Dairy & Fresh",
+      "size": "400 g",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-amul-taaza",
+      "name": "Amul Taaza Milk",
+      "category": "Dairy & Fresh",
+      "size": "1 L",
+      "price": 3.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mother-dairy-milk",
+      "name": "Mother Dairy Milk",
+      "category": "Dairy & Fresh",
+      "size": "1 L",
+      "price": 3.29,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-gowardhan-ghee",
+      "name": "Gowardhan Pure Cow Ghee",
+      "category": "Dairy & Fresh",
+      "size": "1 L",
+      "price": 16.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-activia",
+      "name": "Activia Yogurt",
+      "category": "Dairy & Fresh",
+      "size": "pack",
+      "price": 6.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-danoninho",
+      "name": "Danoninho",
+      "category": "Dairy & Fresh",
+      "size": "pack",
+      "price": 5.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-yakult",
+      "name": "Yakult",
+      "category": "Dairy & Fresh",
+      "size": "5 pack",
+      "price": 5.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-britannia-bread",
+      "name": "Britannia Sandwich White Bread",
+      "category": "Dairy & Fresh",
+      "size": "loaf",
+      "price": 4.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-kulcha",
+      "name": "Street Style Baked Kulcha",
+      "category": "Dairy & Fresh",
+      "size": "pack",
+      "price": 6.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-pao-buns",
+      "name": "Soft Pao Buns",
+      "category": "Dairy & Fresh",
+      "size": "pack",
+      "price": 5.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-fresh-cakes",
+      "name": "Fresh Cakes",
+      "category": "Dairy & Fresh",
+      "size": "each",
+      "price": 24.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-eggs",
+      "name": "Eggs",
+      "category": "Dairy & Fresh",
+      "size": "12 pack",
+      "price": 7.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-parle-g",
+      "name": "Parle-G Biscuits",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 2.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-parle-hide-seek",
+      "name": "Parle Hide & Seek Biscuits",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-parle-monaco",
+      "name": "Parle Monaco Classic Crackers",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.29,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-parle-5050",
+      "name": "Parle 50-50 Biscuits",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.19,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-britannia-goodday",
+      "name": "Britannia Good Day Cashew Cookies",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mcvities-digestive",
+      "name": "McVitie's Digestive Biscuits",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mcvities-choco",
+      "name": "McVitie's Digestive Choco Fills",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-lays",
+      "name": "Lay's Chips",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-lays-tango",
+      "name": "Lay's Spanish Tomato Tango Chips",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-kurkure",
+      "name": "Kurkure Masala Munch",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-haldirams-bhujia",
+      "name": "Haldiram's Aloo Bhujia",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.29,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-cadbury-chocobakes",
+      "name": "Cadbury Chocobakes Cookies",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.79,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-oreo",
+      "name": "Oreo Original Biscuits",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-maggi",
+      "name": "Maggi 2-Minute Noodles",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 2.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-kelloggs-cornflakes",
+      "name": "Kellogg's Corn Flakes",
+      "category": "Snacks & Biscuits",
+      "size": "box",
+      "price": 6.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "sample-frozen-samosa",
+      "name": "Frozen Punjabi Samosa (sample)",
+      "category": "Frozen",
+      "size": "12 pc",
+      "price": 9.99,
+      "priceStatus": "sample",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Sample placeholder, not extracted",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "sample-frozen-paratha",
+      "name": "Frozen Malabar Paratha (sample)",
+      "category": "Frozen",
+      "size": "5 pc",
+      "price": 6.49,
+      "priceStatus": "sample",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Sample placeholder, not extracted",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-tomatoes",
+      "name": "Fresh Tomatoes",
+      "category": "Fresh Vegetables",
+      "size": "500 g",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-lettuce",
+      "name": "Lettuce",
+      "category": "Fresh Vegetables",
+      "size": "each",
+      "price": 3.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-iceberg",
+      "name": "Iceberg Lettuce",
+      "category": "Fresh Vegetables",
+      "size": "each",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-peppers",
+      "name": "Peppers",
+      "category": "Fresh Vegetables",
+      "size": "500 g",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-green-peppers",
+      "name": "Green Peppers",
+      "category": "Fresh Vegetables",
+      "size": "500 g",
+      "price": 4.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-leafy-greens",
+      "name": "Leafy Greens",
+      "category": "Fresh Vegetables",
+      "size": "bunch",
+      "price": 2.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-strawberries",
+      "name": "Strawberries",
+      "category": "Fresh Vegetables",
+      "size": "punnet",
+      "price": 5.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-bananas",
+      "name": "Bananas",
+      "category": "Fresh Vegetables",
+      "size": "1 kg",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-apples",
+      "name": "Apples",
+      "category": "Fresh Vegetables",
+      "size": "1 kg",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-tata-tea-premium",
+      "name": "Tata Tea Premium",
+      "category": "Tea/Coffee & Drinks",
+      "size": "500 g",
+      "price": 7.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-tata-tea-agni",
+      "name": "Tata Tea Agni",
+      "category": "Tea/Coffee & Drinks",
+      "size": "500 g",
+      "price": 6.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-tata-tea-gold",
+      "name": "Tata Tea Gold",
+      "category": "Tea/Coffee & Drinks",
+      "size": "500 g",
+      "price": 8.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-red-label",
+      "name": "Red Label Tea",
+      "category": "Tea/Coffee & Drinks",
+      "size": "500 g",
+      "price": 7.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-horlicks",
+      "name": "Horlicks",
+      "category": "Tea/Coffee & Drinks",
+      "size": "500 g",
+      "price": 9.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-dabur-honey",
+      "name": "Dabur Honey",
+      "category": "Tea/Coffee & Drinks",
+      "size": "500 g",
+      "price": 11.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-dabur-chyawanprash",
+      "name": "Dabur Chyawanprash",
+      "category": "Tea/Coffee & Drinks",
+      "size": "500 g",
+      "price": 12.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-nescafe-can",
+      "name": "Nescafe Canned Coffee",
+      "category": "Tea/Coffee & Drinks",
+      "size": "can",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-starbucks-frappuccino",
+      "name": "Starbucks Frappuccino",
+      "category": "Tea/Coffee & Drinks",
+      "size": "bottle",
+      "price": 5.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-monster",
+      "name": "Monster Energy Drink",
+      "category": "Tea/Coffee & Drinks",
+      "size": "can",
+      "price": 4.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-prime",
+      "name": "Prime Hydration Drink",
+      "category": "Tea/Coffee & Drinks",
+      "size": "bottle",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mountain-dew",
+      "name": "Mountain Dew",
+      "category": "Tea/Coffee & Drinks",
+      "size": "bottle",
+      "price": 3.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-juices",
+      "name": "Fruit Juices",
+      "category": "Tea/Coffee & Drinks",
+      "size": "bottle",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-fortune-oil",
+      "name": "Fortune Cooking Oil",
+      "category": "Household",
+      "size": "1 L",
+      "price": 8.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-fortune-sunlite",
+      "name": "Fortune Sunlite Cooking Oil",
+      "category": "Household",
+      "size": "1 L",
+      "price": 8.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-saffola-total",
+      "name": "Saffola Total Oil",
+      "category": "Household",
+      "size": "1 L",
+      "price": 9.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-saffola-active",
+      "name": "Saffola Active Oil",
+      "category": "Household",
+      "size": "1 L",
+      "price": 9.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-tide",
+      "name": "Tide Detergent",
+      "category": "Household",
+      "size": "pack",
+      "price": 14.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-rakhi",
+      "name": "Rakhis and Rakhi Gift Boxes",
+      "category": "Festival",
+      "size": "each",
+      "price": 9.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-toran",
+      "name": "Festival Torans and Decorations",
+      "category": "Festival",
+      "size": "each",
+      "price": 12.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-viya-rajgira",
+      "name": "Viya Rajgira Amaranth Flour",
+      "category": "Atta & Rice",
+      "size": "500 g",
+      "price": 5.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-desi-samak",
+      "name": "Desi Samak Rice",
+      "category": "Atta & Rice",
+      "size": "500 g",
+      "price": 5.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-shubh-samo",
+      "name": "Shubh Samo Moriya",
+      "category": "Atta & Rice",
+      "size": "500 g",
+      "price": 5.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-viya-kuttu",
+      "name": "Viya Kuttu Buckwheat Flour",
+      "category": "Atta & Rice",
+      "size": "500 g",
+      "price": 5.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-sehaj-singharra",
+      "name": "Sehaj Singharra Atta",
+      "category": "Atta & Rice",
+      "size": "500 g",
+      "price": 5.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-viya-moraiyo",
+      "name": "Viya Moraiyo-Samo Flour",
+      "category": "Atta & Rice",
+      "size": "500 g",
+      "price": 5.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-desi-sabudana",
+      "name": "Desi Sabudana",
+      "category": "Atta & Rice",
+      "size": "500 g",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "Instagram @kisaanfoods_cobblebank posts listed in EXTRACTED_DATA.md",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-lof-fasting-chips",
+      "name": "LOF Fasting Potato Chips",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-royal-gold-aloo",
+      "name": "Sam's Royal Gold Aloo Masala Chips",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 3.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-avinyam-sabudana-papad",
+      "name": "Avinyam Sabudana Papad",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mothers-sabudana-papad",
+      "name": "Mother's Recipe Sabudana Papad",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mothers-potato-papad",
+      "name": "Mother's Recipe Potato Papad",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-vinayak-sabudana-papad",
+      "name": "Vinayak Sabudana Papad",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.29,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-round-mathi",
+      "name": "Round Mathi Plates (Karwa Chauth)",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 6.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-karwa-mathi",
+      "name": "Karwa Chauth Mathi",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 6.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-feniya",
+      "name": "Feniya",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 6.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-wirsa-sugar-candy",
+      "name": "WIRSA Sugar Candy",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mathri",
+      "name": "Mathri Snacks",
+      "category": "Snacks & Biscuits",
+      "size": "pack",
+      "price": 5.49,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-indian-sweets-tub",
+      "name": "Indian Sweets Tub",
+      "category": "Snacks & Biscuits",
+      "size": "tub",
+      "price": 12.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-eggless-chocolate-cake",
+      "name": "Eggless Chocolate Cake",
+      "category": "Dairy & Fresh",
+      "size": "each",
+      "price": 29.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank"
+      ],
+      "source": "https://www.facebook.com/groups/640272446917528/permalink/2068182524126506/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-eggless-vanilla-cake",
+      "name": "Eggless Vanilla Cake with Sprinkles",
+      "category": "Dairy & Fresh",
+      "size": "each",
+      "price": 27.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank"
+      ],
+      "source": "https://www.facebook.com/groups/640272446917528/permalink/2068182524126506/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-eggless-redvelvet-cake",
+      "name": "Eggless Red Velvet Cake",
+      "category": "Dairy & Fresh",
+      "size": "each",
+      "price": 31.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank"
+      ],
+      "source": "https://www.facebook.com/groups/640272446917528/permalink/2068182524126506/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-red-velvet-chunri",
+      "name": "Red Velvet Chunri",
+      "category": "Festival",
+      "size": "each",
+      "price": 9.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-painted-matki-diya",
+      "name": "Painted Matki Diya",
+      "category": "Festival",
+      "size": "each",
+      "price": 13.95,
+      "priceStatus": "real-source-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-kumkum-jar",
+      "name": "Kumkum Jar",
+      "category": "Festival",
+      "size": "each",
+      "price": 4.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-mata-shringar-bangles",
+      "name": "Mata Ka Shringar Bangles",
+      "category": "Festival",
+      "size": "set",
+      "price": 12.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-glass-bangles",
+      "name": "Glass Bangles",
+      "category": "Festival",
+      "size": "set",
+      "price": 9.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-puja-thali",
+      "name": "Puja Thali",
+      "category": "Festival",
+      "size": "each",
+      "price": 14.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-decorated-pot",
+      "name": "Decorated Red and Gold Pot",
+      "category": "Festival",
+      "size": "each",
+      "price": 16.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-clay-diya",
+      "name": "Traditional Clay Diya",
+      "category": "Festival",
+      "size": "pack",
+      "price": 6.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-clay-diya-set",
+      "name": "Painted Clay Diya Set",
+      "category": "Festival",
+      "size": "set",
+      "price": 12.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-peacock-diya-stand",
+      "name": "Metal Peacock Diya Stand",
+      "category": "Festival",
+      "size": "each",
+      "price": 19.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-temple-diya-set",
+      "name": "Temple Diya Set",
+      "category": "Festival",
+      "size": "set",
+      "price": 17.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-flower-garland",
+      "name": "Artificial Flower Garland",
+      "category": "Festival",
+      "size": "each",
+      "price": 8.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-rangoli-kit",
+      "name": "Rangoli Kit",
+      "category": "Festival",
+      "size": "kit",
+      "price": 9.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    },
+    {
+      "id": "ext-rangoli-colour",
+      "name": "Rangoli Colour Powder",
+      "category": "Festival",
+      "size": "pack",
+      "price": 6.99,
+      "priceStatus": "sample-price",
+      "branchIds": [
+        "cobblebank",
+        "delahey"
+      ],
+      "source": "https://www.instagram.com/p/Dek9U_HATHU/ ; https://www.facebook.com/reel/2302540143863921/",
+      "image": "logo/category fallback, no photo downloaded"
+    }
+  ]
+}
