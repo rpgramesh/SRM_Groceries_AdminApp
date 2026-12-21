@@ -306,6 +306,14 @@ class ShopOrder {
     this.branchAddress = '5/223 Bridge Road, Cobblebank VIC 3338',
     this.status = 'new',
     this.paymentMethod = 'Pay at counter',
+    this.paymentProvider = 'counter',
+    this.paymentStatus = 'pending',
+    this.paymentReference,
+    this.stripePaymentIntentId,
+    this.amountPaid = 0,
+    this.refundAmount = 0,
+    this.refundStatus = 'none',
+    this.paymentUpdatedAt,
     this.isSample = false,
     this.subtotal,
     this.memberId,
@@ -334,6 +342,38 @@ class ShopOrder {
   final String branchAddress;
   String status;
   final String paymentMethod;
+
+  /// counter | stripe. Online card payment is Stripe only; the
+  /// secret key and PaymentIntent creation stay on a server.
+  final String paymentProvider;
+
+  /// pending | paid | failed | refunded | partially_refunded
+  String paymentStatus;
+  String? paymentReference;
+  String? stripePaymentIntentId;
+  double amountPaid;
+  double refundAmount;
+
+  /// none | requested | processed | failed
+  String refundStatus;
+  DateTime? paymentUpdatedAt;
+
+  String get paymentStatusLabel {
+    switch (paymentStatus) {
+      case 'paid':
+        return 'Paid';
+      case 'failed':
+        return 'Payment failed';
+      case 'refunded':
+        return 'Refunded';
+      case 'partially_refunded':
+        return 'Partially refunded';
+      default:
+        return paymentProvider == 'stripe'
+            ? 'Payment pending'
+            : 'Pay at counter';
+    }
+  }
   final bool isSample;
 
   /// Items subtotal before loyalty discount. [total] is the amount
@@ -386,6 +426,14 @@ class ShopOrder {
         'branchAddress': branchAddress,
         'status': status,
         'paymentMethod': paymentMethod,
+        'paymentProvider': paymentProvider,
+        'paymentStatus': paymentStatus,
+        'paymentReference': paymentReference,
+        'stripePaymentIntentId': stripePaymentIntentId,
+        'amountPaid': amountPaid,
+        'refundAmount': refundAmount,
+        'refundStatus': refundStatus,
+        'paymentUpdatedAt': paymentUpdatedAt?.toIso8601String(),
         'isSample': isSample,
         'subtotal': itemsSubtotal,
         'memberId': memberId,
@@ -440,6 +488,19 @@ class ShopOrder {
       branchAddress: (map['branchAddress'] ?? branch.address).toString(),
       status: (map['status'] ?? 'new').toString(),
       paymentMethod: (map['paymentMethod'] ?? 'Pay at counter').toString(),
+      paymentProvider: (map['paymentProvider'] ??
+              ((map['paymentMethod'] ?? '').toString().contains('Stripe')
+                  ? 'stripe'
+                  : 'counter'))
+          .toString(),
+      paymentStatus: (map['paymentStatus'] ?? 'pending').toString(),
+      paymentReference: map['paymentReference']?.toString(),
+      stripePaymentIntentId: map['stripePaymentIntentId']?.toString(),
+      amountPaid: (map['amountPaid'] as num?)?.toDouble() ?? 0,
+      refundAmount: (map['refundAmount'] as num?)?.toDouble() ?? 0,
+      refundStatus: (map['refundStatus'] ?? 'none').toString(),
+      paymentUpdatedAt: DateTime.tryParse(
+          (map['paymentUpdatedAt'] ?? '').toString()),
       isSample: map['isSample'] == true,
       subtotal: (map['subtotal'] as num?)?.toDouble(),
       memberId: map['memberId']?.toString(),
@@ -915,6 +976,7 @@ bool posPaymentsCover(double total, List<PosPayment> payments) {
 /// Payment providers available at the POS. IDs are stored in
 /// pos_sales payments; labels are shown to staff/customers.
 const Map<String, String> kPosPaymentProviders = <String, String>{
+  'stripe': 'Stripe (online card)',
   'cash': 'Cash',
   'external_eftpos': 'External EFTPOS',
   'zeller': 'Zeller',
@@ -978,7 +1040,7 @@ class PosProviderConfig {
 
   String get label => posProviderLabel(provider);
   bool get needsMerchantSetup =>
-      provider == 'zeller' || provider == 'square';
+      provider == 'zeller' || provider == 'square' || provider == 'stripe';
 
   Map<String, dynamic> toMap() => <String, dynamic>{
         'provider': provider,
@@ -999,6 +1061,11 @@ class PosProviderConfig {
 
 List<PosProviderConfig> defaultPosProviderConfigs() =>
     <PosProviderConfig>[
+      PosProviderConfig(
+        provider: 'stripe',
+        terminalName: 'Stripe test mode',
+        integrationMode: 'api_setup_required',
+      ),
       PosProviderConfig(provider: 'cash', terminalName: 'Cash drawer'),
       PosProviderConfig(
         provider: 'external_eftpos',

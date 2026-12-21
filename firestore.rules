@@ -32,6 +32,12 @@ rules_version = '2';
 // - pos_sales: staff-only POS terminal sales. Staff read/create a
 //   completed sale; only a manager updates (void/refund). Card
 //   payments are external EFTPOS records only, never card data.
+// - customers/{uid}: signed-in customer own profile, role always
+//   "customer" (Google/Facebook/email). Never grants staff access.
+// - payment_settings/main: provider enable/status only, no
+//   credentials. Public read so Customer checkout can show enabled
+//   methods; staff write. Stripe secret/Zeller/Square tokens stay
+//   on a server only.
 // - A manager creates staff documents manually in Firebase Console first.
 
 service cloud.firestore {
@@ -134,6 +140,18 @@ service cloud.firestore {
         && request.resource.data.status == 'completed';
       allow update: if isManager();
       allow delete: if false;
+    }
+
+    match /customers/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'customer';
+      allow delete: if isManager();
+    }
+
+    match /payment_settings/{docId} {
+      allow read: if true;
+      allow create, update, delete: if isStaff() && docId == 'main';
     }
 
     match /staff/{uid} {

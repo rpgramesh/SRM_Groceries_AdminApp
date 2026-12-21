@@ -5,17 +5,20 @@
 // labelled and must never be treated as secure.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bill_parser.dart';
 import 'desktop_support.dart';
 import 'firebase_options.dart';
 import 'models.dart';
+import 'payment_config.dart';
 import 'sample_data.dart';
 
 class AdminStore extends ChangeNotifier {
@@ -27,6 +30,7 @@ class AdminStore extends ChangeNotifier {
     loyaltyAccounts = sampleLoyaltyAccounts();
     loyaltyTransactions = sampleLoyaltyTransactions();
     posSales = samplePosSales();
+    _loadPaymentProviderSettings();
     if (kFirebaseConfigured) {
       _startFirestore();
     }
@@ -82,6 +86,105 @@ class AdminStore extends ChangeNotifier {
       settingsByBranch[branchId] ?? StoreSettings.forBranch(branchId);
   bool enteredSampleMode = false;
   String? staffRole;
+
+  /// google | facebook | email | sample
+  String authProviderLabel = 'sample';
+
+  /// Payment provider settings shown on Admin Payments page and
+  /// shared with POS defaults. No credentials are stored here.
+  List<PosProviderConfig> paymentProviders = defaultPosProviderConfigs();
+
+  PosProviderConfig paymentProviderConfig(String provider) {
+    for (final config in paymentProviders) {
+      if (config.provider == provider) return config;
+    }
+    final created = PosProviderConfig(provider: provider);
+    paymentProviders = <PosProviderConfig>[...paymentProviders, created];
+    return created;
+  }
+
+  Future<void> _loadPaymentProviderSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('kisaan_payment_providers');
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final loaded = decoded
+            .whereType<Map<dynamic, dynamic>>()
+            .map((map) => PosProviderConfig.fromMap(
+                Map<String, dynamic>.from(map)))
+            .toList();
+        // Keep every known provider present, in standard order.
+        paymentProviders = <PosProviderConfig>[
+          for (final provider in kPosPaymentProviders.keys)
+            loaded.firstWhere(
+              (config) => config.provider == provider,
+              orElse: () => defaultPosProviderConfigs()
+                  .firstWhere((config) => config.provider == provider),
+            ),
+        ];
+        notifyListeners();
+      }
+    } catch (_) {
+      // Defaults stay if local settings cannot be read.
+    }
+  }
+
+  Future<void> savePaymentProviderSettings() async {
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'kisaan_payment_providers',
+        jsonEncode(paymentProviders.map((c) => c.toMap()).toList()),
+      );
+    } catch (_) {}
+    if (kFirebaseConfigured) {
+      await _write(() async {
+        await FirebaseFirestore.instance
+            .collection('payment_settings')
+            .doc('main')
+            .set(<String, dynamic>{
+          'providers': paymentProviders.map((c) => c.toMap()).toList(),
+          'stripeTestMode': kStripeTestMode,
+          'stripeConfigured': stripeConfigured,
+          'updatedAt': DateTime.now().toIso8601String(),
+          'updatedBy': user?.uid ?? '',
+        }, SetOptions(merge: true));
+      });
+    }
+  }
+
+  /// Record a refund against a pickup order. Stripe refunds must be
+  /// executed by the payment server (secret key); until then this
+  /// records the refund honestly as processed in test/manual mode.
+  Future<String?> refundOrder(ShopOrder order,
+      {required double amount, required String reason}) async {
+    if (reason.trim().isEmpty) return 'Enter a refund reason.';
+    if (amount <= 0) return 'Enter a refund amount.';
+    final remaining = order.total - order.refundAmount;
+    if (amount > remaining + 0.001) {
+      return 'Refund is more than remaining ${money(remaining)}.';
+    }
+    order.refundAmount =
+        posRoundMoney(order.refundAmount + amount);
+    order.refundStatus = 'processed';
+    order.paymentStatus = order.refundAmount >= order.total - 0.001
+        ? 'refunded'
+        : 'partially_refunded';
+    order.paymentUpdatedAt = DateTime.now();
+    notifyListeners();
+    if (kFirebaseConfigured) {
+      await _write(() async {
+        await FirebaseFirestore.instance
+            .collection('orders')
+            .doc(order.id)
+            .set(order.toMap(), SetOptions(merge: true));
+      });
+    }
+    return null;
+  }
   String? lastError;
   bool checkingAccess = false;
 
@@ -227,21 +330,66 @@ class AdminStore extends ChangeNotifier {
 
   void enterSampleMode() {
     enteredSampleMode = true;
+    staffRole = 'manager';
+    authProviderLabel = 'sample';
     notifyListeners();
   }
 
-  Future<String?> signInAndCheckRole() async {
+  String _authSetupMessage(Object error, String provider) {
+    final text = error.toString();
+    if (text.contains('operation-not-allowed')) {
+      return '$provider sign-in setup is pending: enable $provider in '
+          'Firebase Console > Authentication > Sign-in method.';
+    }
+    if (text.contains('unauthorized-domain')) {
+      return '$provider sign-in setup is pending: add this domain to '
+          'Firebase Authentication > Settings > Authorized domains.';
+    }
+    if (text.contains('account-exists-with-different-credential')) {
+      return 'This email already uses another sign-in method.';
+    }
+    if (text.contains('popup-closed') || text.contains('cancelled')) {
+      return 'Sign-in cancelled.';
+    }
+    if (text.contains('wrong-password') ||
+        text.contains('invalid-credential') ||
+        text.contains('user-not-found')) {
+      return 'Email or password is not correct.';
+    }
+    return '$provider sign-in failed: $error';
+  }
+
+  /// Staff role check shared by Google/Facebook/email. Nobody gets
+  /// Admin access without staff/{uid} role manager or staff.
+  Future<String?> _checkStaffRole(String provider) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return 'Sign-in failed. Try again.';
+    final staffDoc =
+        await FirebaseFirestore.instance.collection('staff').doc(uid).get();
+    final role = staffDoc.data()?['role']?.toString();
+    if (role != 'manager' && role != 'staff') {
+      staffRole = null;
+      await FirebaseAuth.instance.signOut();
+      return 'No staff access for this account. Ask the manager to '
+          'create staff/$uid with role manager or staff in Firestore.';
+    }
+    staffRole = role;
+    authProviderLabel = provider;
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> signInAndCheckRole() => signInWithGoogle();
+
+  Future<String?> signInWithGoogle() async {
     if (!kFirebaseConfigured) {
       enterSampleMode();
       return null;
     }
     if (!googleSignInSupported) {
-      // google_sign_in has no Windows implementation. Do not crash
-      // the POS terminal: live Windows sign-in needs an email or
-      // server auth path added before Firebase is switched on.
       return 'Google sign-in is not available on Windows yet. '
-          'Use Mac/web/mobile Admin, or add email sign-in before '
-          'live use on this Windows terminal.';
+          'Use email sign-in on this Windows terminal, or '
+          'Mac/web/mobile Admin.';
     }
     checkingAccess = true;
     notifyListeners();
@@ -253,25 +401,59 @@ class AdminStore extends ChangeNotifier {
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
       );
-      final result =
-          await FirebaseAuth.instance.signInWithCredential(credential);
-      final uid = result.user?.uid;
-      if (uid == null) return 'Sign-in failed. Try again.';
-      final staffDoc = await FirebaseFirestore.instance
-          .collection('staff')
-          .doc(uid)
-          .get();
-      final role = staffDoc.data()?['role']?.toString();
-      if (role != 'manager' && role != 'staff') {
-        staffRole = null;
-        return 'No staff access for this account. Ask the manager to create '
-            'staff/$uid with role manager or staff in Firestore.';
-      }
-      staffRole = role;
-      notifyListeners();
-      return null;
+      await FirebaseAuth.instance.signInWithCredential(credential);
+      return await _checkStaffRole('google');
     } catch (error) {
-      return 'Admin sign-in failed: $error';
+      return _authSetupMessage(error, 'Google');
+    } finally {
+      checkingAccess = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> signInWithFacebook() async {
+    if (!kFirebaseConfigured) {
+      return 'Facebook sign-in setup is pending: create the Meta app, '
+          'enable Facebook in Firebase Authentication with the Meta '
+          'App ID/secret (secret only in Firebase, never in chat), '
+          'and add the Firebase config. Sample Admin works now.';
+    }
+    checkingAccess = true;
+    notifyListeners();
+    try {
+      final provider = FacebookAuthProvider()
+        ..addScope('email')
+        ..addScope('public_profile');
+      if (kIsWeb) {
+        await FirebaseAuth.instance.signInWithPopup(provider);
+      } else {
+        await FirebaseAuth.instance.signInWithProvider(provider);
+      }
+      return await _checkStaffRole('facebook');
+    } catch (error) {
+      return _authSetupMessage(error, 'Facebook');
+    } finally {
+      checkingAccess = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> signInWithEmail(String email, String password) async {
+    if (!kFirebaseConfigured) {
+      return 'Email sign-in setup is pending: add the Kisaan Foods '
+          'Firebase config and enable Email/Password in Firebase '
+          'Authentication. Sample Admin works now.';
+    }
+    checkingAccess = true;
+    notifyListeners();
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      return await _checkStaffRole('email');
+    } catch (error) {
+      return _authSetupMessage(error, 'Email');
     } finally {
       checkingAccess = false;
       notifyListeners();
@@ -281,6 +463,7 @@ class AdminStore extends ChangeNotifier {
   Future<void> signOut() async {
     enteredSampleMode = false;
     staffRole = null;
+    authProviderLabel = 'sample';
     if (kFirebaseConfigured) {
       try {
         await GoogleSignIn().signOut();

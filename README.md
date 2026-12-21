@@ -128,3 +128,9 @@ merged `firestore.rules`. Sample members are labelled SAMPLE.
 ## POS payment providers (v7)
 
 Admin POS supports Cash, External EFTPOS, Zeller, Square, Bank transfer and Other, including split parts with provider/status/reference/auth. Terminal payments are manual confirmations until merchant API setup is connected server-side; credentials never go in the app. See root README v7 section.
+
+## v9 auth + payments (1.8.0+9)
+
+Google/Facebook/email sign-in pages, guest/sample mode, Stripe test
+checkout (Customer) and Admin Payments tab. See root README v9
+section for Firebase/Meta/Stripe setup. Secrets never in app/chat.

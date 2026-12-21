@@ -8,7 +8,9 @@ import 'app_theme.dart';
 import 'firebase_options.dart';
 import 'import_page.dart';
 import 'models.dart';
+import 'payments_page.dart';
 import 'pos_page.dart';
+import 'sign_in_page.dart';
 import 'store.dart';
 
 Future<void> main() async {
@@ -60,7 +62,7 @@ class _AdminShellState extends State<AdminShell> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        if (!store.hasAccess) return _gatePage();
+        if (!store.hasAccess) return AdminSignInPage(store: store);
         final pages = <Widget>[
           _dashboardPage(),
           _ordersPage(),
@@ -69,6 +71,7 @@ class _AdminShellState extends State<AdminShell> {
           _stockPage(),
           _offersPage(),
           _loyaltyPage(),
+          AdminPaymentsPage(store: store),
           _settingsPage(),
         ];
         return Scaffold(
@@ -175,6 +178,11 @@ class _AdminShellState extends State<AdminShell> {
                 label: 'Loyalty',
               ),
               const NavigationDestination(
+                icon: Icon(Icons.payments_outlined),
+                selectedIcon: Icon(Icons.payments),
+                label: 'Payments',
+              ),
+              const NavigationDestination(
                 icon: Icon(Icons.settings_outlined),
                 selectedIcon: Icon(Icons.settings),
                 label: 'Settings',
@@ -183,78 +191,6 @@ class _AdminShellState extends State<AdminShell> {
           ),
         );
       },
-    );
-  }
-
-  Widget _gatePage() {
-    return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 430),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    const KisaanLogo(),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Kisaan Foods Admin',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 23,
-                        fontWeight: FontWeight.w900,
-                        color: kGreen,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      kFirebaseConfigured
-                          ? 'Manager sign-in required. Your Google account must have a staff role in Firestore.'
-                          : 'Sample mode: Firebase is not configured yet, so this entry is for prototype checking only. It is not secure.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: kMuted),
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: store.checkingAccess
-                            ? null
-                            : () async {
-                                final message =
-                                    await store.signInAndCheckRole();
-                                if (!mounted) return;
-                                if (message != null) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(message)),
-                                  );
-                                }
-                              },
-                        icon: Icon(
-                          kFirebaseConfigured
-                              ? Icons.login
-                              : Icons.play_arrow,
-                        ),
-                        label: Text(
-                          store.checkingAccess
-                              ? 'Checking access...'
-                              : kFirebaseConfigured
-                                  ? 'Sign in with Google'
-                                  : 'Enter sample Admin',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -577,7 +513,7 @@ class _AdminShellState extends State<AdminShell> {
                               style: const TextStyle(color: kMuted),
                             ),
                             Text(
-                              'Placed ${DateFormat('d MMM h:mm a').format(order.createdAt)} - ${order.paymentMethod}',
+                              'Placed ${DateFormat('d MMM h:mm a').format(order.createdAt)} - ${order.paymentMethod} - ${order.paymentStatusLabel}',
                               style: const TextStyle(color: kMuted),
                             ),
                             const SizedBox(height: 10),
@@ -2240,8 +2176,10 @@ class _AdminShellState extends State<AdminShell> {
           child: Padding(
             padding: EdgeInsets.all(16),
             child: Text(
-              'Payment: pay at counter in this release. Online card payment '
-              '(Stripe) switches on later with the client Stripe account. '
+              'Payments: Stripe test card, pay at counter, Zeller, '
+              'EFTPOS, Square, cash and bank transfer are managed '
+              'on the Payments tab. Live Stripe and automatic '
+              'terminal sending need merchant/server setup. '
               'Delivery is not enabled until the owner confirms it.',
               style: TextStyle(color: kMuted),
             ),

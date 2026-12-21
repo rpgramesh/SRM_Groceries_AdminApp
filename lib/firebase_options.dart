@@ -12,7 +12,10 @@
 //    and iOS apps in that one project.
 // 3. Paste the generated values below (or run: flutterfire configure).
 // 4. Set kFirebaseConfigured = true.
-// 5. Enable Authentication > Google, create Firestore, publish firestore.rules.
+// 5. Enable Authentication > Google, Facebook and Email/Password,
+//    create Firestore, publish firestore.rules. Facebook needs a
+//    Meta app: redirect URI https://<project>.firebaseapp.com/__/auth/handler
+//    and the Meta App Secret goes only in Firebase Console.
 
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
