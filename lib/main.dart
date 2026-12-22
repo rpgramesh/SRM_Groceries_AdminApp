@@ -660,6 +660,18 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
+  void _openBarcodePrint(Product product, {String? branchId}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BarcodeLabelsPage(
+          store: store,
+          initialProductIds: <String>{product.id},
+          initialBranchId: branchId,
+        ),
+      ),
+    );
+  }
+
   Widget _productsPage() {
     final query = productSearch.trim().toLowerCase();
     final visible = store.products
@@ -798,6 +810,16 @@ class _AdminShellState extends State<AdminShell> {
                                   product.isAvailable = value;
                                   store.saveProduct(product, isNew: false);
                                 },
+                              ),
+                              IconButton(
+                                tooltip: 'Print barcode label',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                onPressed: () => _openBarcodePrint(product),
+                                icon: const Icon(
+                                  Icons.print_outlined,
+                                  color: kGreen,
+                                ),
                               ),
                               IconButton(
                                 tooltip: 'Edit',
@@ -1438,7 +1460,7 @@ class _AdminShellState extends State<AdminShell> {
             ),
           ),
           icon: const Icon(Icons.label_outline),
-          label: const Text('Barcode labels'),
+          label: const Text('Print barcode labels - selected / all'),
         ),
         const SizedBox(height: 12),
         Row(
@@ -1527,6 +1549,20 @@ class _AdminShellState extends State<AdminShell> {
                                   ),
                                 ),
                               ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Print barcode label',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _openBarcodePrint(
+                              product,
+                              branchId: branchFilter == 'all'
+                                  ? null
+                                  : branchFilter,
+                            ),
+                            icon: const Icon(
+                              Icons.print_outlined,
+                              color: kGreen,
                             ),
                           ),
                           Chip(

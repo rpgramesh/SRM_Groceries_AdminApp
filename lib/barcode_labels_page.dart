@@ -14,9 +14,19 @@ import 'models.dart';
 import 'store.dart';
 
 class BarcodeLabelsPage extends StatefulWidget {
-  const BarcodeLabelsPage({super.key, required this.store});
+  const BarcodeLabelsPage({
+    super.key,
+    required this.store,
+    this.initialProductIds = const <String>{},
+    this.initialBranchId,
+  });
 
   final AdminStore store;
+
+  /// When opened from one product row, only that product starts selected.
+  /// Empty means the bulk page starts with every product selected.
+  final Set<String> initialProductIds;
+  final String? initialBranchId;
 
   @override
   State<BarcodeLabelsPage> createState() => _BarcodeLabelsPageState();
@@ -26,13 +36,19 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   final Set<String> _selected = <String>{};
   final Map<String, int> _qty = <String, int>{};
   String _category = 'All';
-  String _branchId = kDefaultBranchId;
+  late String _branchId;
   String _size = '50x30';
   bool _generating = false;
   bool _printing = false;
   bool _seededSelection = false;
 
   AdminStore get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    _branchId = widget.initialBranchId ?? kDefaultBranchId;
+  }
 
   List<Product> get _visible => _category == 'All'
       ? store.products
@@ -53,7 +69,15 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
       builder: (context, _) {
         if (!_seededSelection && store.products.isNotEmpty) {
           _seededSelection = true;
-          _selected.addAll(store.products.map((p) => p.id));
+          if (widget.initialProductIds.isEmpty) {
+            _selected.addAll(store.products.map((p) => p.id));
+          } else {
+            _selected.addAll(
+              store.products
+                  .where((p) => widget.initialProductIds.contains(p.id))
+                  .map((p) => p.id),
+            );
+          }
         }
         final missing =
             store.products.where((p) => !p.hasInternalBarcode).length;
@@ -181,6 +205,40 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _chosen.isEmpty || _printing
+                          ? null
+                          : () => _printLabels(),
+                      icon: const Icon(Icons.print),
+                      label: Text(
+                        _printing
+                            ? 'Preparing...'
+                            : 'Print selected ($_totalLabels)',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: store.products.isEmpty || _printing
+                          ? null
+                          : _printAllLabels,
+                      icon: const Icon(Icons.print_outlined),
+                      label: Text('Print all (${store.products.length})'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Print one product with its printer icon, tick multiple '
+                'products for Print selected, or Print all for every product.',
+                style: TextStyle(color: kMuted),
+              ),
               const SizedBox(height: 14),
               for (final product in _visible) _productRow(product),
               const SizedBox(height: 18),
@@ -196,8 +254,8 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               Text(
                 _size == 'a4'
                     ? 'A4 sheet: labels laid out 3 across for a normal '
-                        'printer. Tap Print labels for print preview.'
-                    : 'Preview at $_size mm proportions. Print labels '
+                        'printer. Tap Print selected for print preview.'
+                    : 'Preview at $_size mm proportions. Print selected '
                         'makes one label per page for a label roll.',
                 style: const TextStyle(color: kMuted),
               ),
@@ -236,7 +294,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                 label: Text(
                   _printing
                       ? 'Preparing print preview...'
-                      : 'Print labels ($_totalLabels labels)',
+                      : 'Print selected ($_totalLabels labels)',
                 ),
               ),
               if (_printing) ...<Widget>[
@@ -266,7 +324,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Print labels opens the browser/system print preview '
+                'Print selected / Print all opens the browser/system print preview '
                 'with name, price, size, branch and barcode bars. '
                 'Share PDF saves/shares the same labels as a PDF. '
                 'Copy label sheet pastes into Excel/Google Sheets or '
@@ -306,6 +364,12 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
         secondary: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
+            IconButton(
+              tooltip: 'Print this product barcode',
+              visualDensity: VisualDensity.compact,
+              onPressed: _printing ? null : () => _printOne(product),
+              icon: const Icon(Icons.print, color: kGreen),
+            ),
             IconButton(
               tooltip: 'Fewer labels',
               visualDensity: VisualDensity.compact,
@@ -410,11 +474,46 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
       )
       .toList();
 
-  Future<void> _printLabels() async {
+  Future<void> _printOne(Product product) async {
+    setState(() {
+      _selected
+        ..clear()
+        ..add(product.id);
+    });
+    await _printLabels(
+      items: <BarcodeLabelPrintItem>[
+        BarcodeLabelPrintItem(product: product, quantity: _qty[product.id] ?? 1),
+      ],
+    );
+  }
+
+  Future<void> _printAllLabels() async {
+    setState(() {
+      _category = 'All';
+      _selected
+        ..clear()
+        ..addAll(store.products.map((p) => p.id));
+    });
+    await _printLabels(
+      items: store.products
+          .map(
+            (product) => BarcodeLabelPrintItem(
+              product: product,
+              quantity: _qty[product.id] ?? 1,
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  Future<void> _printLabels({List<BarcodeLabelPrintItem>? items}) async {
+    final printItems = items ?? _printItems;
+    final labelCount =
+        printItems.fold(0, (sum, item) => sum + item.quantity);
     setState(() => _printing = true);
     try {
       final printed = await printBarcodeLabels(
-        items: _printItems,
+        items: printItems,
         branchName: branchById(_branchId).name,
         size: _size,
       );
@@ -423,7 +522,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
         SnackBar(
           content: Text(
             printed
-                ? 'Print preview sent: $_totalLabels labels.'
+                ? 'Print preview sent: $labelCount labels.'
                 : 'Print cancelled or no printer available. '
                     'Use Share PDF or Copy label sheet.',
           ),
@@ -468,7 +567,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
         const SnackBar(
           content: Text(
             'PDF could not be shared on this device. '
-            'Use Print labels or Copy label sheet.',
+            'Use Print selected, Print all or Copy label sheet.',
           ),
         ),
       );
