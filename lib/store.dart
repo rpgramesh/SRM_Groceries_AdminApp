@@ -236,6 +236,26 @@ class AdminStore extends ChangeNotifier {
   LoyaltySettings loyaltySettings = LoyaltySettings();
   List<LoyaltyAccount> loyaltyAccounts = <LoyaltyAccount>[];
   List<LoyaltyTransaction> loyaltyTransactions = <LoyaltyTransaction>[];
+  // Parity v26
+  List<GiftCard> giftCards = <GiftCard>[];
+  List<PromoCode> promoCodes = <PromoCode>[PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25)];
+  List<AppNotification> notifications = <AppNotification>[];
+  List<ShopReview> reviews = <ShopReview>[];
+  List<ReferralRecord> referrals = <ReferralRecord>[];
+  double get giftCardOutstanding => giftCards.where((c)=>c.isActive).fold(0,(sum,c)=>sum+c.balance);
+  Future<void> saveGiftCard(GiftCard card) async { final i=giftCards.indexWhere((c)=>c.code==card.code); if(i>=0) giftCards[i]=card; else giftCards=<GiftCard>[card,...giftCards]; notifyListeners(); await _write(()=>FirebaseFirestore.instance.collection('gift_cards').doc(card.code).set(card.toMap())); }
+  Future<void> savePromo(PromoCode promo) async { final i=promoCodes.indexWhere((c)=>c.code==promo.code); if(i>=0) promoCodes[i]=promo; else promoCodes=<PromoCode>[promo,...promoCodes]; notifyListeners(); await _write(()=>FirebaseFirestore.instance.collection('promo_codes').doc(promo.code).set(promo.toMap())); }
+  Future<void> saveNotification(AppNotification n) async { final i=notifications.indexWhere((c)=>c.id==n.id); if(i>=0) notifications[i]=n; else notifications=<AppNotification>[n,...notifications]; notifyListeners(); await _write(()=>FirebaseFirestore.instance.collection('notifications').doc(n.id).set(n.toMap())); }
+  Future<void> saveReview(ShopReview r) async { final i=reviews.indexWhere((c)=>c.id==r.id); if(i>=0) reviews[i]=r; else reviews=<ShopReview>[r,...reviews]; notifyListeners(); await _write(()=>FirebaseFirestore.instance.collection('reviews').doc(r.id).set(r.toMap(),SetOptions(merge:true))); }
+  Future<String> approveReferral(ReferralRecord rec) async {
+    if(rec.status=='approved') return 'Already approved.';
+    final friend=loyaltyAccountFor(rec.friendId);
+    if(friend!=null){ await adjustLoyaltyPoints(friend,rec.friendPoints,reason:'Referral welcome points ${rec.referrerCode}',branchId:kDefaultBranchId); }
+    rec.status='approved'; notifyListeners();
+    await _write(()=>FirebaseFirestore.instance.collection('referrals').doc(rec.id).set(rec.toMap(),SetOptions(merge:true)));
+    return friend==null?'Referral approved. Friend loyalty account not found yet; referrer 200 pts to credit when account identified.':'Referral approved: friend +${rec.friendPoints} pts. Referrer +${rec.referrerPoints} pts when referrer account identified by code.';
+  }
+
 
   LoyaltyAccount? loyaltyAccountFor(String customerId) {
     for (final account in loyaltyAccounts) {
@@ -856,6 +876,7 @@ class AdminStore extends ChangeNotifier {
         'loyaltyRedeemRestored': order.loyaltyRedeemRestored,
         'loyaltyEarnApplied': order.loyaltyEarnApplied,
         'loyaltyEarnReversed': order.loyaltyEarnReversed,
+        'giftCardRestored': order.giftCardRestored,
       };
 
   /// Apply loyalty for an order status change, once only per step:
@@ -1153,6 +1174,16 @@ class AdminStore extends ChangeNotifier {
       order.stockDeductedQty = <String, int>{};
     }
 
+    if (status == 'cancelled' && !order.giftCardRestored && order.giftCardCode != null && order.giftCardAmount > 0) {
+      for (final card in giftCards) {
+        if (card.code == order.giftCardCode) {
+          card.balance += order.giftCardAmount;
+          card.history = <String>['Restored ${money(order.giftCardAmount)} - order ${order.pickupCode} cancelled', ...card.history];
+          saveGiftCard(card);
+        }
+      }
+      order.giftCardRestored = true;
+    }
     _applyLoyaltyForStatus(order, status);
     order.status = status;
     if (newMovements.isNotEmpty) {
@@ -2269,6 +2300,11 @@ class AdminStore extends ChangeNotifier {
           notifyListeners();
         }, onError: (Object _) {}),
       );
+      _subs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
+      _subs.add(db.collection('promo_codes').snapshots().listen((snap){if(snap.docs.isNotEmpty) promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
+      _subs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
+      _subs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((a,b)=>b.createdAt.compareTo(a.createdAt));notifyListeners();},onError:(Object _){}));
+      _subs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
       _subs.add(
         db
             .collection('stock_movements')

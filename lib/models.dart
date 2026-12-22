@@ -636,6 +636,12 @@ class ShopOrder {
     this.loyaltyRedeemRestored = false,
     this.loyaltyEarnApplied = false,
     this.loyaltyEarnReversed = false,
+    this.promoCode,
+    this.promoDiscount = 0,
+    this.giftCardCode,
+    this.giftCardAmount = 0,
+    this.giftCardRestored = false,
+    this.referralCode,
     this.stockDeducted = false,
     Map<String, int>? stockDeductedQty,
   }) : stockDeductedQty = stockDeductedQty ?? <String, int>{};
@@ -707,6 +713,12 @@ class ShopOrder {
   /// if a completed order is later cancelled.
   bool loyaltyEarnApplied;
   bool loyaltyEarnReversed;
+  final String? promoCode;
+  final double promoDiscount;
+  final String? giftCardCode;
+  final double giftCardAmount;
+  bool giftCardRestored;
+  final String? referralCode;
 
   double get itemsSubtotal => subtotal ?? total + loyaltyDiscount;
 
@@ -756,6 +768,12 @@ class ShopOrder {
         'loyaltyRedeemRestored': loyaltyRedeemRestored,
         'loyaltyEarnApplied': loyaltyEarnApplied,
         'loyaltyEarnReversed': loyaltyEarnReversed,
+        'promoCode': promoCode,
+        'promoDiscount': promoDiscount,
+        'giftCardCode': giftCardCode,
+        'giftCardAmount': giftCardAmount,
+        'giftCardRestored': giftCardRestored,
+        'referralCode': referralCode,
         'stockDeducted': stockDeducted,
         'stockDeductedQty': stockDeductedQty,
       };
@@ -825,6 +843,12 @@ class ShopOrder {
       loyaltyRedeemRestored: map['loyaltyRedeemRestored'] == true,
       loyaltyEarnApplied: map['loyaltyEarnApplied'] == true,
       loyaltyEarnReversed: map['loyaltyEarnReversed'] == true,
+      promoCode: map['promoCode']?.toString(),
+      promoDiscount: (map['promoDiscount'] as num?)?.toDouble() ?? 0,
+      giftCardCode: map['giftCardCode']?.toString(),
+      giftCardAmount: (map['giftCardAmount'] as num?)?.toDouble() ?? 0,
+      giftCardRestored: map['giftCardRestored'] == true,
+      referralCode: map['referralCode']?.toString(),
       stockDeducted: map['stockDeducted'] == true,
       stockDeductedQty: deductedQty,
     );
@@ -1693,4 +1717,44 @@ class PosSale {
           map['voidedAt'] == null ? null : parseDate(map['voidedAt']),
     );
   }
+}
+
+
+// ---- Delhi Nights parity: gift cards, promos, referral,
+// notifications and reviews (v26). Stripe gift-card purchase is
+// TEST simulation only until a server verifies PaymentIntent and
+// creates the card; never store card numbers in the app/Firestore.
+class GiftCard {
+  GiftCard({required this.code, required this.initialAmount, required this.balance, this.ownerId='', this.ownerEmail='', this.recipientName='', this.branchId='both', this.isActive=true, this.source='admin', this.paymentStatus='admin_created', DateTime? createdAt, this.history=const <String>[]}) : createdAt=createdAt??DateTime.now();
+  final String code; final double initialAmount; double balance; String ownerId; String ownerEmail; String recipientName; String branchId; bool isActive; String source; String paymentStatus; final DateTime createdAt; List<String> history;
+  bool get usable => isActive && balance>0;
+  Map<String,dynamic> toMap()=>{'code':code,'initialAmount':initialAmount,'balance':balance,'ownerId':ownerId,'ownerEmail':ownerEmail,'recipientName':recipientName,'branchId':branchId,'isActive':isActive,'source':source,'paymentStatus':paymentStatus,'createdAt':createdAt.toIso8601String(),'history':history};
+  factory GiftCard.fromMap(String id,Map<String,dynamic> m)=>GiftCard(code:(m['code']??id).toString(),initialAmount:(m['initialAmount'] as num?)?.toDouble()??0,balance:(m['balance'] as num?)?.toDouble()??0,ownerId:(m['ownerId']??'').toString(),ownerEmail:(m['ownerEmail']??'').toString(),recipientName:(m['recipientName']??'').toString(),branchId:(m['branchId']??'both').toString(),isActive:m['isActive']!=false,source:(m['source']??'admin').toString(),paymentStatus:(m['paymentStatus']??'').toString(),createdAt:DateTime.tryParse((m['createdAt']??'').toString()),history:((m['history'] as List?)??[]).map((e)=>e.toString()).toList());
+}
+class PromoCode {
+  PromoCode({required this.code,required this.title,this.percentOff=0,this.amountOff=0,this.minimumSpend=0,this.branchId='both',this.isActive=true,this.maxUses=0,this.usedCount=0,DateTime? expiresAt}) : expiresAt=expiresAt??DateTime.now().add(const Duration(days:365));
+  final String code; String title; double percentOff; double amountOff; double minimumSpend; String branchId; bool isActive; int maxUses; int usedCount; DateTime expiresAt;
+  bool validFor(double subtotal,String branch)=>isActive && DateTime.now().isBefore(expiresAt) && subtotal>=minimumSpend && (branchId=='both'||branchId==branch) && (maxUses==0||usedCount<maxUses);
+  double discountFor(double subtotal){var d=amountOff+subtotal*percentOff/100; return d>subtotal?subtotal:d;}
+  String get label=>percentOff>0?'${percentOff.toStringAsFixed(0)}% off':'A\$${amountOff.toStringAsFixed(2)} off';
+  Map<String,dynamic> toMap()=>{'code':code,'title':title,'percentOff':percentOff,'amountOff':amountOff,'minimumSpend':minimumSpend,'branchId':branchId,'isActive':isActive,'maxUses':maxUses,'usedCount':usedCount,'expiresAt':expiresAt.toIso8601String()};
+  factory PromoCode.fromMap(String id,Map<String,dynamic> m)=>PromoCode(code:(m['code']??id).toString(),title:(m['title']??'Promo').toString(),percentOff:(m['percentOff'] as num?)?.toDouble()??0,amountOff:(m['amountOff'] as num?)?.toDouble()??0,minimumSpend:(m['minimumSpend'] as num?)?.toDouble()??0,branchId:(m['branchId']??'both').toString(),isActive:m['isActive']!=false,maxUses:(m['maxUses'] as num?)?.toInt()??0,usedCount:(m['usedCount'] as num?)?.toInt()??0,expiresAt:DateTime.tryParse((m['expiresAt']??'').toString()));
+}
+class ReferralRecord {
+  ReferralRecord({required this.id,required this.referrerCode,required this.friendId,this.friendEmail='',this.status='pending',this.friendPoints=100,this.referrerPoints=200,DateTime? createdAt}) : createdAt=createdAt??DateTime.now();
+  final String id; final String referrerCode; final String friendId; String friendEmail; String status; int friendPoints; int referrerPoints; final DateTime createdAt;
+  Map<String,dynamic> toMap()=>{'referrerCode':referrerCode,'friendId':friendId,'friendEmail':friendEmail,'status':status,'friendPoints':friendPoints,'referrerPoints':referrerPoints,'createdAt':createdAt.toIso8601String()};
+  factory ReferralRecord.fromMap(String id,Map<String,dynamic> m)=>ReferralRecord(id:id,referrerCode:(m['referrerCode']??'').toString(),friendId:(m['friendId']??'').toString(),friendEmail:(m['friendEmail']??'').toString(),status:(m['status']??'pending').toString(),friendPoints:(m['friendPoints'] as num?)?.toInt()??100,referrerPoints:(m['referrerPoints'] as num?)?.toInt()??200,createdAt:DateTime.tryParse((m['createdAt']??'').toString()));
+}
+class AppNotification {
+  AppNotification({required this.id,required this.title,required this.body,this.branchId='both',this.isActive=true,DateTime? createdAt}) : createdAt=createdAt??DateTime.now();
+  final String id; String title; String body; String branchId; bool isActive; final DateTime createdAt;
+  Map<String,dynamic> toMap()=>{'title':title,'body':body,'branchId':branchId,'isActive':isActive,'createdAt':createdAt.toIso8601String()};
+  factory AppNotification.fromMap(String id,Map<String,dynamic> m)=>AppNotification(id:id,title:(m['title']??'').toString(),body:(m['body']??'').toString(),branchId:(m['branchId']??'both').toString(),isActive:m['isActive']!=false,createdAt:DateTime.tryParse((m['createdAt']??'').toString()));
+}
+class ShopReview {
+  ShopReview({required this.id,required this.customerId,required this.customerName,required this.rating,required this.text,this.branchId=kDefaultBranchId,this.status='approved',this.adminReply='',DateTime? createdAt}) : createdAt=createdAt??DateTime.now();
+  final String id; final String customerId; String customerName; int rating; String text; String branchId; String status; String adminReply; final DateTime createdAt;
+  Map<String,dynamic> toMap()=>{'customerId':customerId,'customerName':customerName,'rating':rating,'text':text,'branchId':branchId,'status':status,'adminReply':adminReply,'createdAt':createdAt.toIso8601String()};
+  factory ShopReview.fromMap(String id,Map<String,dynamic> m)=>ShopReview(id:id,customerId:(m['customerId']??'').toString(),customerName:(m['customerName']??'Customer').toString(),rating:(m['rating'] as num?)?.toInt()??5,text:(m['text']??'').toString(),branchId:(m['branchId']??kDefaultBranchId).toString(),status:(m['status']??'approved').toString(),adminReply:(m['adminReply']??'').toString(),createdAt:DateTime.tryParse((m['createdAt']??'').toString()));
 }

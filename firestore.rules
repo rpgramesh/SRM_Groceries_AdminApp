@@ -39,6 +39,7 @@ rules_version = '2';
 //   credentials. Public read so Customer checkout can show enabled
 //   methods; staff write. Stripe secret/Zeller/Square tokens stay
 //   on a server only.
+// - gift_cards/promo_codes/referrals/notifications/reviews: parity v26.
 // - A manager creates staff documents manually in Firebase Console first.
 
 service cloud.firestore {
@@ -160,6 +161,37 @@ service cloud.firestore {
       allow create, update, delete: if isStaff() && docId == 'main';
     }
 
+    match /gift_cards/{code} {
+      // Doc id is the code. Signed-in customer may GET one card to
+      // claim/use it; listing is owner/staff only.
+      allow get: if isStaff() || signedIn();
+      allow list: if isStaff() || (signedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isStaff() || (signedIn() && request.resource.data.ownerId == request.auth.uid && request.resource.data.source == 'stripe_test');
+      allow update: if isStaff() || (signedIn() && (
+        (resource.data.ownerId == '' && request.resource.data.ownerId == request.auth.uid && request.resource.data.balance == resource.data.balance)
+        || (resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid && request.resource.data.balance <= resource.data.balance && request.resource.data.balance >= 0 && request.resource.data.isActive == resource.data.isActive)
+      ));
+      allow delete: if isManager();
+    }
+    match /promo_codes/{code} {
+      allow read: if true;
+      allow create, delete: if isStaff();
+      allow update: if isStaff() || (signedIn() && request.resource.data.usedCount == resource.data.usedCount + 1 && request.resource.data.code == resource.data.code && request.resource.data.percentOff == resource.data.percentOff && request.resource.data.amountOff == resource.data.amountOff && request.resource.data.isActive == resource.data.isActive);
+    }
+    match /referrals/{id} {
+      allow read: if isStaff() || (signedIn() && resource.data.friendId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.friendId == request.auth.uid && request.resource.data.status == 'pending';
+      allow update, delete: if isStaff();
+    }
+    match /notifications/{id} {
+      allow read: if resource.data.isActive == true || isStaff();
+      allow create, update, delete: if isStaff();
+    }
+    match /reviews/{id} {
+      allow read: if resource.data.status == 'approved' || isStaff() || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid;
+      allow update, delete: if isStaff();
+    }
     match /staff/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
       allow create, update, delete: if isManager();

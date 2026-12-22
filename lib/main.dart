@@ -2202,6 +2202,7 @@ class _AdminShellState extends State<AdminShell> {
         ),
         const SizedBox(height: 16),
         _loyaltySettingsCard(),
+        _parityAdminSection(),
         const SectionTitle(title: 'Members'),
         TextField(
           onChanged: (value) => setState(() => loyaltySearch = value),
@@ -2311,6 +2312,38 @@ class _AdminShellState extends State<AdminShell> {
   }
 
 
+
+  void _adminSnack(String m)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(m)));
+  Future<List<String>?> _parityDialog(String title, List<String> labels) async {
+    final controllers=labels.map((_)=>TextEditingController()).toList();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:<Widget>[for(int i=0;i<labels.length;i++) Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:controllers[i],decoration:InputDecoration(labelText:labels[i])))] )),actions:<Widget>[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save'))]));
+    if(ok!=true) return null; return controllers.map((c)=>c.text.trim()).toList();
+  }
+  Widget _parityAdminSection() {
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:<Widget>[
+      const SectionTitle(title:'Gift cards, promos, referral, notifications, reviews'),
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:<Widget>[
+        Text('Gift cards: ${store.giftCards.length} - outstanding ${money(store.giftCardOutstanding)}',style:const TextStyle(fontWeight:FontWeight.w900,color:kGreen)),
+        const Text('Stripe gift-card buy is TEST simulation until server verifies payment. Admin-created cards can be claimed in Customer Profile.',style:TextStyle(color:kMuted,fontSize:12.5)),
+        Wrap(spacing:8,children:<Widget>[
+          FilledButton.icon(onPressed:() async {final v=await _parityDialog('Create gift card',['Amount A\$','Recipient name','Branch both/cobblebank/delahey']); if(v==null) return; final amt=double.tryParse(v[0])??0; if(amt<=0){_adminSnack('Enter amount');return;} final code='KFGIFT${DateTime.now().millisecondsSinceEpoch%100000000}'; await store.saveGiftCard(GiftCard(code:code,initialAmount:amt,balance:amt,recipientName:v[1],branchId:v[2].isEmpty?'both':v[2],history:<String>['Created by Admin'])); _adminSnack('Gift card $code created');},icon:const Icon(Icons.add),label:const Text('Create gift card')),
+          OutlinedButton.icon(onPressed:() async {final v=await _parityDialog('Create promo code',['Code e.g. FEST10','Title','Percent off','Amount off A\$','Minimum spend','Branch both/cobblebank/delahey']); if(v==null||v[0].isEmpty) return; await store.savePromo(PromoCode(code:v[0].toUpperCase(),title:v[1].isEmpty?'Promo':v[1],percentOff:double.tryParse(v[2])??0,amountOff:double.tryParse(v[3])??0,minimumSpend:double.tryParse(v[4])??0,branchId:v[5].isEmpty?'both':v[5])); _adminSnack('Promo saved');},icon:const Icon(Icons.local_offer),label:const Text('Create promo')),
+          OutlinedButton.icon(onPressed:() async {final v=await _parityDialog('Send notification / offer',['Title','Message','Branch both/cobblebank/delahey']); if(v==null||v[0].isEmpty) return; await store.saveNotification(AppNotification(id:'notif-${DateTime.now().millisecondsSinceEpoch}',title:v[0],body:v[1],branchId:v[2].isEmpty?'both':v[2])); _adminSnack('Notification published to Customer app');},icon:const Icon(Icons.notifications),label:const Text('Notification')),
+        ]),
+        const SizedBox(height:8),
+        for(final c in store.giftCards.take(20)) ListTile(dense:true,leading:const Icon(Icons.card_giftcard,color:kGold),title:Text('${c.code} - ${money(c.balance)} / ${money(c.initialAmount)}'),subtitle:Text('${c.ownerEmail.isEmpty?'Unclaimed':c.ownerEmail} - ${c.branchId} - ${c.paymentStatus}'),trailing:Switch(value:c.isActive,onChanged:(v){c.isActive=v;store.saveGiftCard(c);})),
+        const Divider(),
+        for(final promo in store.promoCodes) ListTile(dense:true,leading:const Icon(Icons.local_offer,color:kGold),title:Text('${promo.code} - ${promo.title}'),subtitle:Text('${promo.label} - min ${money(promo.minimumSpend)} - ${promo.branchId} - used ${promo.usedCount}'),trailing:Switch(value:promo.isActive,onChanged:(v){promo.isActive=v;store.savePromo(promo);})),
+        const Divider(),
+        Text('Referrals pending: ${store.referrals.where((r)=>r.status=='pending').length}',style:const TextStyle(fontWeight:FontWeight.w900,color:kGreen)),
+        for(final r in store.referrals.take(20)) ListTile(dense:true,leading:const Icon(Icons.people,color:kGold),title:Text('${r.referrerCode} -> ${r.friendEmail.isEmpty?r.friendId:r.friendEmail}'),subtitle:Text('${r.status} - friend ${r.friendPoints} pts, referrer ${r.referrerPoints} pts'),trailing:r.status=='pending'?FilledButton(onPressed:() async=>_adminSnack(await store.approveReferral(r)),child:const Text('Approve')):null),
+        const Divider(),
+        Text('Reviews: ${store.reviews.length}',style:const TextStyle(fontWeight:FontWeight.w900,color:kGreen)),
+        for(final r in store.reviews.take(20)) ListTile(dense:true,leading:const Icon(Icons.star,color:kGold),title:Text('${r.rating} stars - ${r.customerName} - ${branchById(r.branchId).name}'),subtitle:Text('${r.text}${r.adminReply.isEmpty?'':'\nReply: ${r.adminReply}'}'),trailing:Wrap(children:<Widget>[IconButton(tooltip:r.status=='approved'?'Hide':'Approve',onPressed:(){r.status=r.status=='approved'?'hidden':'approved';store.saveReview(r);},icon:Icon(r.status=='approved'?Icons.visibility_off:Icons.visibility)),IconButton(tooltip:'Reply',onPressed:() async {final v=await _parityDialog('Reply to review',['Reply']); if(v!=null){r.adminReply=v[0];store.saveReview(r);}},icon:const Icon(Icons.reply))])),
+        for(final n in store.notifications.take(10)) ListTile(dense:true,leading:const Icon(Icons.notifications,color:kGold),title:Text(n.title),subtitle:Text('${n.body} - ${n.branchId}'),trailing:Switch(value:n.isActive,onChanged:(v){n.isActive=v;store.saveNotification(n);})),
+      ]))),
+    ]);
+  }
   Widget _accountDetailRow(IconData icon, String label, String value,
       {VoidCallback? onCopy}) {
     return Padding(
