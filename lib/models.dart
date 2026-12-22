@@ -1758,3 +1758,163 @@ class ShopReview {
   Map<String,dynamic> toMap()=>{'customerId':customerId,'customerName':customerName,'rating':rating,'text':text,'branchId':branchId,'status':status,'adminReply':adminReply,'createdAt':createdAt.toIso8601String()};
   factory ShopReview.fromMap(String id,Map<String,dynamic> m)=>ShopReview(id:id,customerId:(m['customerId']??'').toString(),customerName:(m['customerName']??'Customer').toString(),rating:(m['rating'] as num?)?.toInt()??5,text:(m['text']??'').toString(),branchId:(m['branchId']??kDefaultBranchId).toString(),status:(m['status']??'approved').toString(),adminReply:(m['adminReply']??'').toString(),createdAt:DateTime.tryParse((m['createdAt']??'').toString()));
 }
+
+
+// ---- Shelf label + loyalty Wallet helpers (v27) ----
+// Shelf style from Ramesh photo: huge dollars, cents superscript,
+// black unit-price strip, name/unit centre, barcode right.
+
+String shelfPriceDollars(double price) =>
+    price.abs().floor().toString();
+String shelfPriceCents(double price) =>
+    ((price.abs() * 100).round() % 100).toString().padLeft(2, '0');
+
+/// Unit price for shelf strip. Parses unit first, then product name
+/// (e.g. "567gram", "10 kg", "5 pc"). Returns '' if not parseable.
+String unitPriceLabel(double price, String unit, {String name = ''}) {
+  if (price <= 0) return '';
+  final sources = <String>[unit, name];
+  for (final source in sources) {
+    final text = source.toLowerCase().replaceAll(',', '');
+    final match = RegExp(
+      r'(\d+(?:\.\d+)?)\s*(kg|g|gram|grams|ml|l|litre|litres|liter|liters|pc|pcs|piece|pieces|pack|each)\b',
+    ).firstMatch(text);
+    if (match == null) continue;
+    final qty = double.tryParse(match.group(1)!) ?? 0;
+    if (qty <= 0) continue;
+    final kind = match.group(2)!;
+    if (kind == 'g' || kind == 'gram' || kind == 'grams') {
+      return '\$${(price / qty * 100).toStringAsFixed(2)} per 100g';
+    }
+    if (kind == 'kg') {
+      return qty < 1
+          ? '\$${(price / (qty * 1000) * 100).toStringAsFixed(2)} per 100g'
+          : '\$${(price / qty).toStringAsFixed(2)} per kg';
+    }
+    if (kind == 'ml') {
+      return '\$${(price / qty * 100).toStringAsFixed(2)} per 100ml';
+    }
+    if (kind == 'l' || kind.startsWith('lit')) {
+      return qty < 1
+          ? '\$${(price / (qty * 1000) * 100).toStringAsFixed(2)} per 100ml'
+          : '\$${(price / qty).toStringAsFixed(2)} per litre';
+    }
+    // pc / piece / pack / each
+    if (qty > 1) {
+      return '\$${(price / qty).toStringAsFixed(2)} each';
+    }
+    return '\$${price.toStringAsFixed(2)} each';
+  }
+  final u = unit.trim().toLowerCase();
+  if (u == 'kg') return '\$${price.toStringAsFixed(2)} per kg';
+  if (u == 'each' || u == 'pack' || u == 'pc') {
+    return '\$${price.toStringAsFixed(2)} each';
+  }
+  return '';
+}
+
+/// Deterministic member barcode (in-store EAN-13, prefix 29 so it
+/// never collides with product labels prefix 20). Same code in
+/// Customer Wallet, Apple Wallet pass and Admin POS scan lookup.
+String memberBarcodeCode(String memberId) {
+  var hash = 0x811c9dc5;
+  for (final unit in 'member:$memberId'.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  final body = '29${hash.toString().padLeft(10, '0')}';
+  return '$body${ean13CheckDigit(body)}';
+}
+
+/// Short redemption code shown in Wallet (like Flybuys). Derived
+/// from member id; staff still verify points balance in POS/Admin.
+String memberRedemptionCode(String memberId) {
+  var hash = 0;
+  for (final unit in 'redeem:$memberId'.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  return (1000 + hash % 9000).toString();
+}
+
+double loyaltyPointsWorth(int points, LoyaltySettings settings) =>
+    settings.discountForPoints(points);
+
+/// Apple Wallet pass data (pass.json shape). Real .pkpass must be
+/// signed on a server with Pass Type ID certificate + WWDR cert;
+/// never sign in app or store cert/private key in app/Firestore.
+class AppleWalletConfig {
+  const AppleWalletConfig();
+  static const String passTypeIdentifier = ''; // e.g. pass.com.kisaanfoods.loyalty
+  static const String teamIdentifier = ''; // Apple Developer Team ID
+  static const String passEndpoint = ''; // https server returning signed .pkpass
+  static bool get isConfigured =>
+      passTypeIdentifier.isNotEmpty &&
+      teamIdentifier.isNotEmpty &&
+      passEndpoint.isNotEmpty;
+}
+
+Map<String, dynamic> appleWalletPassPayload(
+  LoyaltyAccount account,
+  LoyaltySettings settings,
+) {
+  final barcode = memberBarcodeCode(account.memberId);
+  return <String, dynamic>{
+    'formatVersion': 1,
+    'passTypeIdentifier': AppleWalletConfig.passTypeIdentifier,
+    'teamIdentifier': AppleWalletConfig.teamIdentifier,
+    'organizationName': 'Kisaan Foods',
+    'description': 'Kisaan Foods loyalty card',
+    'serialNumber': account.memberId,
+    'logoText': 'Kisaan Foods',
+    'foregroundColor': 'rgb(255,255,255)',
+    'backgroundColor': 'rgb(23,61,42)',
+    'labelColor': 'rgb(243,232,200)',
+    'storeCard': <String, dynamic>{
+      'primaryFields': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'key': 'points',
+          'label': 'POINTS',
+          'value': account.pointsBalance,
+        },
+      ],
+      'secondaryFields': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'key': 'member',
+          'label': 'MEMBER',
+          'value': account.name,
+        },
+        <String, dynamic>{
+          'key': 'worth',
+          'label': 'WORTH',
+          'value': money(loyaltyPointsWorth(account.pointsBalance, settings)),
+        },
+      ],
+      'auxiliaryFields': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'key': 'memberId',
+          'label': 'MEMBER NUMBER',
+          'value': account.memberId,
+        },
+        <String, dynamic>{
+          'key': 'redemption',
+          'label': 'REDEMPTION CODE',
+          'value': memberRedemptionCode(account.memberId),
+        },
+      ],
+    },
+    'barcodes': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'format': 'PKBarcodeFormatCode128',
+        'message': barcode,
+        'messageEncoding': 'iso-8859-1',
+        'altText': barcode,
+      },
+    ],
+    'barcode': <String, dynamic>{
+      'format': 'PKBarcodeFormatCode128',
+      'message': barcode,
+      'messageEncoding': 'iso-8859-1',
+      'altText': barcode,
+    },
+  };
+}

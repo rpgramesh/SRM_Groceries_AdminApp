@@ -178,4 +178,17 @@ void main() {
     expect(names, contains('Vessels'));
     expect(defaultCategoryEmoji('Vessels'), '🍽️');
   });
+
+  test('shelf unit price and member wallet barcode', () {
+    expect(unitPriceLabel(5.70, '567gram'), '\$1.01 per 100g');
+    expect(unitPriceLabel(19.99, '10 kg'), '\$2.00 per kg');
+    expect(unitPriceLabel(6.49, '5 pc'), '\$1.30 each');
+    expect(unitPriceLabel(10, '1'), '');
+    expect(shelfPriceDollars(5.70), '5');
+    expect(shelfPriceCents(5.70), '70');
+    final code = memberBarcodeCode('KF-M-1001');
+    expect(isValidEan13(code), isTrue);
+    expect(code.startsWith('29'), isTrue);
+    expect(memberRedemptionCode('KF-M-1001').length, 4);
+  });
 }

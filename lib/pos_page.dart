@@ -383,6 +383,21 @@ class _PosPageState extends State<PosPage> {
     }
     lastScannedCode = code;
     lastScanAt = now;
+    final scannedMember = store.loyaltyByLookup(code);
+    if (scannedMember != null) {
+      setState(() {
+        member = scannedMember;
+        redeemPoints = 0;
+      });
+      barcodeController.clear();
+      barcodeFocus.requestFocus();
+      _snack(
+        'Member ${scannedMember.memberId}: '
+        '${scannedMember.pointsBalance} points. '
+        'Use Redeem points below.',
+      );
+      return;
+    }
     final product = store.productByBarcode(code);
     if (product == null) {
       _snack('Barcode $code not found. Search or add a manual item.');
@@ -548,7 +563,7 @@ class _PosPageState extends State<PosPage> {
   void _lookupMember() {
     final found = store.loyaltyByLookup(memberController.text);
     if (found == null) {
-      _snack('Member not found. Try member ID, phone, email or name.');
+      _snack('Member not found. Scan Wallet barcode or try member ID, phone, email or name.');
       return;
     }
     setState(() {
@@ -1621,8 +1636,8 @@ class _PosPageState extends State<PosPage> {
                       controller: memberController,
                       onSubmitted: (_) => _lookupMember(),
                       decoration: const InputDecoration(
-                        labelText: 'Member ID / phone / name',
-                        hintText: 'KF-M-1001',
+                        labelText: 'Scan member barcode / ID / phone / name',
+                        hintText: 'Scan Wallet barcode or KF-M-1001',
                         prefixIcon:
                             Icon(Icons.card_membership_outlined, color: kGreen),
                       ),

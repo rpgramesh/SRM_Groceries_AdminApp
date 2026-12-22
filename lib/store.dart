@@ -1212,6 +1212,8 @@ class AdminStore extends ChangeNotifier {
     final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
     for (final account in loyaltyAccounts) {
       if (account.memberId.toLowerCase() == q ||
+          memberBarcodeCode(account.memberId) == digits ||
+          barcodeCodesMatch(memberBarcodeCode(account.memberId), q) ||
           account.email.toLowerCase() == q ||
           (digits.length >= 6 &&
               account.phone.replaceAll(RegExp(r'[^0-9]'), '') == digits)) {

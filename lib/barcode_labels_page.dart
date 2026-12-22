@@ -432,8 +432,9 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Print selected / Print all opens the browser/system print preview '
-                'with name, price, size, branch and barcode bars. '
+                'Shelf label style: big price, black unit-price strip, '
+                'name/unit and barcode. Print selected / Print all opens '
+                'the browser/system print preview. '
                 'Share PDF saves/shares the same labels as a PDF. '
                 'Copy label sheet pastes into Excel/Google Sheets or '
                 'label printer software.',
@@ -510,62 +511,154 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   }
 
   Widget _label(Product product) {
-    final width = _size == '38x25' ? 152.0 : 200.0;
-    final height = _size == '38x25' ? 100.0 : 120.0;
+    // Shelf ticket style (photo): huge price left, name/unit centre,
+    // barcode right, black unit-price strip bottom-left.
+    final small = _size == '38x25';
+    final width = small ? 220.0 : 280.0;
+    final height = small ? 145.0 : 168.0;
+    final unitPrice =
+        unitPriceLabel(product.price, product.unit, name: product.name);
     return Container(
       width: width,
       height: height,
-      padding: const EdgeInsets.all(6),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: const Color(0xFFD8CDB4)),
-        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFFB9BDC4)),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  product.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    height: 1.05,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.black,
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SizedBox(
+                  width: small ? 78 : 96,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          '\$',
+                          style: TextStyle(
+                            fontSize: small ? 22 : 26,
+                            fontWeight: FontWeight.w900,
+                            color: const Color(0xFF344054),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        shelfPriceDollars(product.price),
+                        style: TextStyle(
+                          fontSize: small ? 52 : 64,
+                          height: 0.95,
+                          fontWeight: FontWeight.w900,
+                          color: const Color(0xFF344054),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          shelfPriceCents(product.price),
+                          style: TextStyle(
+                            fontSize: small ? 24 : 30,
+                            fontWeight: FontWeight.w900,
+                            color: const Color(0xFF344054),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              Text(
-                money(product.price),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.black,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        product.name,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: small ? 14 : 16,
+                          height: 1.1,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF344054),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        product.unit,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: small ? 13 : 15,
+                          color: const Color(0xFF344054),
+                        ),
+                      ),
+                      Text(
+                        '${branchById(_branchId).name} - Kisaan Foods',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 9,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: small ? 58 : 72,
+                  child: Column(
+                    children: <Widget>[
+                      Ean13Barcode(
+                        code: product.labelBarcode,
+                        height: small ? 34 : 44,
+                        textSize: 8,
+                      ),
+                      if (product.hasInternalBarcode)
+                        Text(
+                          internalBarcodeLabel(product.internalBarcode),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 7.5,
+                            color: Colors.black87,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            children: <Widget>[
+              if (unitPrice.isNotEmpty)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  color: const Color(0xFF344054),
+                  child: Text(
+                    unitPrice,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: small ? 12 : 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              const Spacer(),
+              Text(
+                _size == 'a4' ? 'A4 shelf label' : '$_size mm shelf label',
+                style: const TextStyle(fontSize: 8, color: Colors.black45),
               ),
             ],
           ),
-          Text(
-            '${product.unit} - ${branchById(_branchId).name} - Kisaan Foods',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 9, color: Colors.black87),
-          ),
-          const Spacer(),
-          Ean13Barcode(
-            code: product.labelBarcode,
-            height: _size == '38x25' ? 30 : 38,
-            textSize: 9,
-          ),
-          if (product.hasInternalBarcode)
-            Text(
-              internalBarcodeLabel(product.internalBarcode),
-              style: const TextStyle(fontSize: 8.5, color: Colors.black87),
-            ),
         ],
       ),
     );
@@ -697,12 +790,13 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
 
   Future<void> _copySheet() async {
     final buffer = StringBuffer(
-      'Product\tPrice\tSize\tBranch\tKisaan barcode\t'
+      'Product\tPrice\tUnit price\tSize\tBranch\tKisaan barcode\t'
       'Manufacturer barcode\tQuantity\tLabel size\n',
     );
     for (final product in _scopeChosen) {
       buffer.writeln(
-        '${product.name}\t${money(product.price)}\t${product.unit}\t'
+        '${product.name}\t${money(product.price)}\t'
+        '${unitPriceLabel(product.price, product.unit, name: product.name)}\t${product.unit}\t'
         '${branchById(_branchId).name}\t'
         '${product.internalBarcode ?? ''}\t${product.barcode ?? ''}\t'
         '${_qty[product.id] ?? 1}\t'
