@@ -1338,13 +1338,91 @@ class AdminStore extends ChangeNotifier {
 
   // ---- Bill import + barcode scan (v4) ----
 
+  /// POS / stock scan lookup: Kisaan internal label code AND the
+  /// manufacturer pack barcode both find the product (UPC-A and its
+  /// EAN-13 form count as the same code).
   Product? productByBarcode(String barcode) {
-    final code = barcode.trim();
-    if (code.isEmpty) return null;
+    if (normalizeBarcodeCode(barcode).isEmpty) return null;
     for (final product in products) {
-      if ((product.barcode ?? '').trim() == code) return product;
+      if (barcodeCodesMatch(product.internalBarcode, barcode) ||
+          barcodeCodesMatch(product.barcode, barcode)) {
+        return product;
+      }
     }
     return null;
+  }
+
+  String _uniqueInternalBarcode(Product product) {
+    final taken = products
+        .where((item) => item.id != product.id)
+        .map((item) => normalizeBarcodeCode(item.internalBarcode))
+        .toSet();
+    var salt = 0;
+    var code = generateInternalBarcode(product.id);
+    while (taken.contains(code)) {
+      salt++;
+      code = generateInternalBarcode(product.id, salt: salt);
+    }
+    return code;
+  }
+
+  /// Give every product missing one a Kisaan internal barcode and
+  /// save to Firestore (merge update of the barcode fields only, so
+  /// prices/stock/manufacturer barcode are never overwritten).
+  /// Returns a message for the manager.
+  Future<String> ensureInternalBarcodes() async {
+    final missing =
+        products.where((product) => !product.hasInternalBarcode).toList();
+    if (missing.isEmpty) {
+      return 'All ${products.length} products already have a Kisaan '
+          'barcode label code.';
+    }
+    if (kFirebaseConfigured && !isManager) {
+      return 'Only a manager can generate barcodes for all products.';
+    }
+    for (final product in missing) {
+      product.internalBarcode = _uniqueInternalBarcode(product);
+    }
+    notifyListeners();
+    var saved = true;
+    try {
+      if (kFirebaseConfigured) await (() async {
+      final db = FirebaseFirestore.instance;
+      for (var start = 0; start < missing.length; start += 400) {
+        final batch = db.batch();
+        final end =
+            start + 400 > missing.length ? missing.length : start + 400;
+        for (var i = start; i < end; i++) {
+          final product = missing[i];
+          batch.set(
+            db.collection('products').doc(product.id),
+            <String, dynamic>{
+              'internalBarcode': product.internalBarcode,
+              'manufacturerBarcode': product.barcode,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        }
+        await batch.commit();
+      }
+      })();
+    } catch (error) {
+      saved = false;
+      // Clear so Generate can be retried (same codes regenerate).
+      for (final product in missing) {
+        product.internalBarcode = null;
+      }
+      notifyListeners();
+      lastError = 'Barcode save failed: $error';
+      notifyListeners();
+    }
+    return saved
+        ? 'Generated Kisaan barcodes for ${missing.length} products'
+            '${kFirebaseConfigured ? ' and saved to Firestore' : ' (sample mode)'}. '
+            'Manufacturer barcodes were kept separate.'
+        : 'Barcodes generated on screen but Firestore save failed. '
+            'Check connection and tap Generate again.';
   }
 
   Product? matchForBillLine({String? barcode, required String name}) =>
@@ -1392,13 +1470,20 @@ class AdminStore extends ChangeNotifier {
               : line.barcode!.trim(),
           costPrice: line.costPrice > 0 ? line.costPrice : null,
         );
+        product.internalBarcode = _uniqueInternalBarcode(product);
         products = <Product>[product, ...products];
         created++;
       } else {
         updated++;
         if (line.costPrice > 0) product.costPrice = line.costPrice;
         final code = line.barcode?.trim() ?? '';
-        if (code.isNotEmpty) product.barcode = code;
+        if (code.isNotEmpty &&
+            !barcodeCodesMatch(product.internalBarcode, code)) {
+          product.barcode = code;
+        }
+        if (!product.hasInternalBarcode) {
+          product.internalBarcode = _uniqueInternalBarcode(product);
+        }
         if (updatePrices && line.sellingPrice > 0) {
           product.price = line.sellingPrice;
         }
@@ -1488,6 +1573,7 @@ class AdminStore extends ChangeNotifier {
       barcode: barcode.trim().isEmpty ? null : barcode.trim(),
       costPrice: costPrice,
     );
+    product.internalBarcode = _uniqueInternalBarcode(product);
     product.stockByBranch[branchId] = qty < 0 ? 0 : qty;
     products = <Product>[product, ...products];
     final movement = _movement(
@@ -1535,6 +1621,9 @@ class AdminStore extends ChangeNotifier {
   }
 
   Future<void> saveProduct(Product product, {required bool isNew}) async {
+    if (!product.hasInternalBarcode) {
+      product.internalBarcode = _uniqueInternalBarcode(product);
+    }
     if (isNew) {
       products = <Product>[product, ...products];
     } else {

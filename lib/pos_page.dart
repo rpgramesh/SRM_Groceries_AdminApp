@@ -938,6 +938,7 @@ class _PosPageState extends State<PosPage> {
       if (query.isEmpty) return true;
       return product.name.toLowerCase().contains(query) ||
           (product.barcode ?? '').toLowerCase().contains(query) ||
+          (product.internalBarcode ?? '').contains(query) ||
           product.category.toLowerCase().contains(query);
     }).toList();
     return Column(

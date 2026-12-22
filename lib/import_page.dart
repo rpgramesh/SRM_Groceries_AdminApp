@@ -419,7 +419,7 @@ class _ImportPageState extends State<ImportPage> {
               enabled: !imported,
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
-                labelText: 'Barcode (optional)',
+                labelText: 'Manufacturer barcode (optional)',
               ),
             ),
           ],
@@ -846,7 +846,8 @@ class _ImportPageState extends State<ImportPage> {
                   ),
                   Text(
                     '${product.category} - ${product.unit} - '
-                    '${money(product.price)} - barcode ${product.barcode}',
+                    '${money(product.price)} - ${internalBarcodeLabel(product.internalBarcode)}'
+                    '${product.barcode != null ? ' - manufacturer ${product.barcode}' : ''}',
                     style: const TextStyle(color: kMuted),
                   ),
                   Text(

@@ -218,7 +218,10 @@ Product? matchProduct(
   final code = barcode?.trim() ?? '';
   if (code.isNotEmpty) {
     for (final product in products) {
-      if ((product.barcode ?? '').trim() == code) return product;
+      if (barcodeCodesMatch(product.internalBarcode, code) ||
+          barcodeCodesMatch(product.barcode, code)) {
+        return product;
+      }
     }
   }
   final target = normalizeProductName(name);

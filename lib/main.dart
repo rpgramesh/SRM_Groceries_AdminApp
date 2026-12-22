@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'app_theme.dart';
+import 'barcode_labels_page.dart';
 import 'firebase_options.dart';
 import 'import_page.dart';
 import 'models.dart';
@@ -674,7 +675,9 @@ class _AdminShellState extends State<AdminShell> {
           (product) =>
               query.isEmpty ||
               product.name.toLowerCase().contains(query) ||
-              product.category.toLowerCase().contains(query),
+              product.category.toLowerCase().contains(query) ||
+              (product.internalBarcode ?? '').contains(query) ||
+              (product.barcode ?? '').toLowerCase().contains(query),
         )
         .toList();
     return Scaffold(
@@ -724,6 +727,17 @@ class _AdminShellState extends State<AdminShell> {
                         label: const Text('Import / add missing catalog'),
                       ),
                     ],
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              BarcodeLabelsPage(store: store),
+                        ),
+                      ),
+                      icon: const Icon(Icons.barcode_reader),
+                      label: const Text('Barcode labels for all products'),
+                    ),
                     if (store.importingCatalog) ...<Widget>[
                       const SizedBox(height: 10),
                       const LinearProgressIndicator(),
@@ -777,7 +791,8 @@ class _AdminShellState extends State<AdminShell> {
                             'Cobblebank stock ${product.stockAt('cobblebank')} - '
                             'Delahey stock ${product.stockAt('delahey')}\n'
                             '${branchNamesLabel(product.branchIds)}'
-                            '${product.barcode != null ? ' - barcode ${product.barcode}' : ''}'
+                            '${product.hasInternalBarcode ? '\n${internalBarcodeLabel(product.internalBarcode)}' : '\nNo Kisaan barcode yet'}'
+                            '${product.barcode != null ? ' - manufacturer ${product.barcode}' : ''}'
                             '${product.isSample ? ' - Extracted, sample price' : ''}',
                           ),
                           isThreeLine: true,
@@ -987,7 +1002,7 @@ class _AdminShellState extends State<AdminShell> {
                             child: TextFormField(
                               controller: barcode,
                               decoration: const InputDecoration(
-                                labelText: 'Barcode (optional)',
+                                labelText: 'Manufacturer barcode (optional)',
                               ),
                             ),
                           ),
@@ -1005,6 +1020,16 @@ class _AdminShellState extends State<AdminShell> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        existing?.hasInternalBarcode ?? false
+                            ? 'Kisaan label barcode: '
+                                '${internalBarcodeLabel(existing!.internalBarcode)} '
+                                '(auto, cannot edit)'
+                            : 'Kisaan label barcode: generated '
+                                'automatically on save',
+                        style: const TextStyle(color: kMuted, fontSize: 12.5),
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -1115,6 +1140,7 @@ class _AdminShellState extends State<AdminShell> {
       isSample: existing?.isSample ?? false,
       emoji: emoji.text.trim().isEmpty ? '🛒' : emoji.text.trim(),
       barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim(),
+      internalBarcode: existing?.internalBarcode,
       costPrice: double.tryParse(costPrice.text.trim()),
     );
     await store.saveProduct(product, isNew: isNew);
@@ -1411,6 +1437,16 @@ class _AdminShellState extends State<AdminShell> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => BarcodeLabelsPage(store: store),
+            ),
+          ),
+          icon: const Icon(Icons.label_outline),
+          label: const Text('Barcode labels'),
         ),
         const SizedBox(height: 12),
         Row(

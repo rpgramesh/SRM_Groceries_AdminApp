@@ -41,6 +41,7 @@ List<Product> sampleProducts() {
       isSample: true,
       emoji: emoji,
       barcode: barcode,
+      internalBarcode: generateInternalBarcode(id),
       costPrice: costPrice,
     );
   }

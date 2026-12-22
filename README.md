@@ -134,3 +134,15 @@ Admin POS supports Cash, External EFTPOS, Zeller, Square, Bank transfer and Othe
 Google/Facebook/email sign-in pages, guest/sample mode, Stripe test
 checkout (Customer) and Admin Payments tab. See root README v9
 section for Firebase/Meta/Stripe setup. Secrets never in app/chat.
+
+## Barcode labels (v12, 1.11.0+12)
+
+Every product gets a Kisaan internal barcode: in-store EAN-13
+(prefix 20, real check digit) derived from the product id, printed
+as "KF <code>", saved to Firestore `internalBarcode`. The
+manufacturer pack barcode stays separate (`manufacturerBarcode`,
+legacy `barcode`). Admin Products/Stock -> Barcode labels:
+generate for all, select all/category, quantities, branch,
+38x25 / 50x30 mm / A4 sheet preview, copy label sheet to print.
+POS and stock scan accept both internal and manufacturer codes
+(UPC-A = EAN-13 with leading zero).

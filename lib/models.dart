@@ -131,6 +131,79 @@ const List<String> kStockReasons = <String>[
   'Manual',
 ];
 
+
+/// ---- Barcodes (v12) ----
+/// Manufacturer barcode (printed on the pack by the supplier) is kept
+/// in [Product.barcode] / Firestore `manufacturerBarcode`. Kisaan's own
+/// shelf label code is [Product.internalBarcode]: an in-store EAN-13
+/// (prefix 20, reserved for internal use) derived from the product id
+/// with a real EAN-13 check digit, printed as "KF <code>". POS and
+/// stock scan accept BOTH codes.
+String normalizeBarcodeCode(String? value) {
+  final code = (value ?? '').trim();
+  if (code.isEmpty) return '';
+  final digitsOnly = code.replaceAll(RegExp(r'[\s-]'), '');
+  if (RegExp(r'^\d+$').hasMatch(digitsOnly)) return digitsOnly;
+  return code.toUpperCase();
+}
+
+bool barcodeCodesMatch(String? a, String? b) {
+  final left = normalizeBarcodeCode(a);
+  final right = normalizeBarcodeCode(b);
+  if (left.isEmpty || right.isEmpty) return false;
+  if (left == right) return true;
+  // UPC-A (12 digits) and EAN-13 with a leading zero are the same code.
+  if (left.length == 12 && right == '0$left') return true;
+  if (right.length == 12 && left == '0$right') return true;
+  return false;
+}
+
+int ean13CheckDigit(String first12) {
+  var sum = 0;
+  for (var i = 0; i < 12; i++) {
+    final digit = int.parse(first12[i]);
+    sum += i.isEven ? digit : digit * 3;
+  }
+  return (10 - (sum % 10)) % 10;
+}
+
+bool isValidEan13(String? value) {
+  final code = normalizeBarcodeCode(value);
+  return code.length == 13 &&
+      RegExp(r'^\d{13}$').hasMatch(code) &&
+      ean13CheckDigit(code.substring(0, 12)) == int.parse(code[12]);
+}
+
+/// EAN-13 form of a code for drawing bars, or null when the code is
+/// not EAN-13 / UPC-A (then only the text is shown, never fake bars).
+String? toEan13(String? value) {
+  final code = normalizeBarcodeCode(value);
+  if (isValidEan13(code)) return code;
+  if (code.length == 12 && RegExp(r'^\d{12}$').hasMatch(code)) {
+    final ean = '0$code';
+    if (isValidEan13(ean)) return ean;
+  }
+  return null;
+}
+
+/// Deterministic internal EAN-13 for a product id. [salt] is bumped
+/// by Admin only if two ids ever hash to the same code.
+String generateInternalBarcode(String productId, {int salt = 0}) {
+  var hash = 0x811c9dc5;
+  final input = salt == 0 ? productId : '$productId#$salt';
+  for (final unit in input.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  final body = '20${hash.toString().padLeft(10, '0')}';
+  return '$body${ean13CheckDigit(body)}';
+}
+
+String internalBarcodeLabel(String? code) {
+  final value = normalizeBarcodeCode(code);
+  return value.isEmpty ? '' : 'KF $value';
+}
+
 class Product {
   Product({
     required this.id,
@@ -145,6 +218,7 @@ class Product {
     this.isSample = false,
     this.emoji = '🛒',
     this.barcode,
+    this.internalBarcode,
     this.costPrice,
   })  : stockByBranch = stockByBranch ??
             <String, int>{'cobblebank': 20, 'delahey': 20},
@@ -167,9 +241,23 @@ class Product {
   final bool isSample;
   String emoji;
 
-  /// Product barcode (EAN/UPC or internal code), set by Admin scan or
-  /// bill import. Null until the real barcode is known.
+  /// Manufacturer barcode printed on the pack (EAN/UPC), set by Admin
+  /// scan or bill import. Null until the real barcode is known.
+  /// Firestore: `manufacturerBarcode` (legacy field name `barcode`).
   String? barcode;
+
+  /// Kisaan internal shelf-label barcode (in-store EAN-13, see
+  /// [generateInternalBarcode]). Separate from the manufacturer code
+  /// so sticking our label never overwrites the pack barcode.
+  String? internalBarcode;
+
+  String? get manufacturerBarcode => barcode;
+  String? get labelBarcode =>
+      (internalBarcode?.trim().isNotEmpty ?? false)
+          ? internalBarcode
+          : barcode;
+  bool get hasInternalBarcode =>
+      internalBarcode != null && internalBarcode!.trim().isNotEmpty;
 
   /// Last supplier cost price from a bill import. Admin-only working
   /// figure; never shown to customers.
@@ -212,6 +300,8 @@ class Product {
         'isSample': isSample,
         'emoji': emoji,
         'barcode': barcode,
+        'manufacturerBarcode': barcode,
+        'internalBarcode': internalBarcode,
         'costPrice': costPrice,
       };
 
@@ -243,7 +333,8 @@ class Product {
       isAvailable: map['isAvailable'] != false,
       isSample: map['isSample'] == true,
       emoji: (map['emoji'] ?? '🛒').toString(),
-      barcode: map['barcode']?.toString(),
+      barcode: (map['manufacturerBarcode'] ?? map['barcode'])?.toString(),
+      internalBarcode: map['internalBarcode']?.toString(),
       costPrice: (map['costPrice'] as num?)?.toDouble(),
     );
   }
