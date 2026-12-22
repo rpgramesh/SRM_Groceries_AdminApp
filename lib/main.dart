@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import 'account_avatar.dart';
 import 'app_theme.dart';
 import 'barcode_labels_page.dart';
 import 'firebase_options.dart';
@@ -116,23 +117,14 @@ class _AdminShellState extends State<AdminShell> {
                   child: Tooltip(
                     message:
                         '${store.accountName} - ${store.staffRole ?? 'staff'}',
-                    child: CircleAvatar(
+                    child: AccountAvatar(
+                      photoUrl: store.user?.photoURL,
+                      initial: store.accountName.isEmpty
+                          ? 'K'
+                          : store.accountName[0],
                       radius: 17,
                       backgroundColor: kGold,
-                      backgroundImage: store.user?.photoURL != null &&
-                              store.user!.photoURL!.isNotEmpty
-                          ? NetworkImage(store.user!.photoURL!)
-                          : null,
-                      child: store.user?.photoURL == null ||
-                              store.user!.photoURL!.isEmpty
-                          ? Text(
-                              store.accountName.isEmpty
-                                  ? 'K'
-                                  : store.accountName[0].toUpperCase(),
-                              style: const TextStyle(
-                                  color: kGreen,
-                                  fontWeight: FontWeight.w900))
-                          : null,
+                      foregroundColor: kGreen,
                     ),
                   ),
                 ),
@@ -2236,18 +2228,13 @@ class _AdminShellState extends State<AdminShell> {
             const SizedBox(height: 12),
             Row(
               children: <Widget>[
-                CircleAvatar(
+                AccountAvatar(
+                  photoUrl: photo,
+                  initial: name.isEmpty ? 'K' : name,
                   radius: 30,
                   backgroundColor: kGreen,
-                  backgroundImage:
-                      photo != null && photo.isNotEmpty ? NetworkImage(photo) : null,
-                  child: photo == null || photo.isEmpty
-                      ? Text(name.isEmpty ? 'K' : name[0].toUpperCase(),
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w900))
-                      : null,
+                  foregroundColor: Colors.white,
+                  fontSize: 24,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
