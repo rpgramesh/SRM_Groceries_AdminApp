@@ -52,9 +52,6 @@ class ProductThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = (imageUrl ?? product?.imageUrl ?? '').trim();
-    final mark = (emoji ?? product?.emoji ?? '').trim().isNotEmpty
-        ? (emoji ?? product!.emoji)
-        : categoryEmoji(category ?? product?.category ?? '');
     return Container(
       width: size,
       height: size,
@@ -64,33 +61,22 @@ class ProductThumb extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE3D5B8)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          if (url.startsWith('http'))
-            Image.network(
+      child: url.startsWith('http')
+          ? Image.network(
               url,
               fit: BoxFit.cover,
               errorBuilder: (context, error, stackTrace) => _logo(),
-              loadingBuilder: (context, child, progress) =>
-                  progress == null ? child : _logo(),
+              loadingBuilder: (context, child, progress) => progress == null
+                  ? child
+                  : const Center(
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
             )
-          else
-            _logo(),
-          Positioned(
-            right: 1,
-            bottom: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.88),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(mark, style: TextStyle(fontSize: size * 0.32)),
-            ),
-          ),
-        ],
-      ),
+          : _logo(),
     );
   }
 
