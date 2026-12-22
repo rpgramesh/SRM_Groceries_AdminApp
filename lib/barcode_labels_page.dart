@@ -70,6 +70,21 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   int get _totalLabels =>
       _chosen.fold(0, (sum, p) => sum + (_qty[p.id] ?? 1));
 
+  static const int _previewLimit = 20;
+
+  /// Every selected label, quantities included, capped for display.
+  /// Printing/copying still include all selected labels.
+  List<Product> get _previewLabels {
+    final labels = <Product>[];
+    for (final product in _chosen) {
+      for (var i = 0; i < (_qty[product.id] ?? 1); i++) {
+        if (labels.length >= _previewLimit) return labels;
+        labels.add(product);
+      }
+    }
+    return labels;
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -256,11 +271,12 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                 style: TextStyle(color: kMuted),
               ),
               const SizedBox(height: 14),
-              for (final product in _visible) _productRow(product),
-              const SizedBox(height: 18),
-              const Text(
-                'Label preview',
-                style: TextStyle(
+              Text(
+                _chosen.isEmpty
+                    ? 'Label preview'
+                    : 'Label preview (${_previewLabels.length} of '
+                        '$_totalLabels labels)',
+                style: const TextStyle(
                   fontWeight: FontWeight.w900,
                   color: kGreen,
                   fontSize: 16,
@@ -268,11 +284,13 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                _size == 'a4'
-                    ? 'A4 sheet: labels laid out 3 across for a normal '
-                        'printer. Tap Print selected for print preview.'
-                    : 'Preview at $_size mm proportions. Print selected '
-                        'makes one label per page for a label roll.',
+                _chosen.isEmpty
+                    ? 'Tick products below to preview their labels here.'
+                    : 'Showing ${_previewLabels.length} of $_totalLabels '
+                        'selected labels from ${_chosen.length} '
+                        '${_chosen.length == 1 ? 'product' : 'products'} '
+                        '(quantities included). '
+                        '${_size == 'a4' ? 'A4 sheet prints 3 across.' : 'Preview at $_size mm proportions.'}',
                 style: const TextStyle(color: kMuted),
               ),
               const SizedBox(height: 10),
@@ -288,20 +306,33 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                   spacing: 10,
                   runSpacing: 10,
                   children: <Widget>[
-                    for (final product in _chosen.take(60))
-                      for (var i = 0; i < (_qty[product.id] ?? 1); i++)
-                        _label(product),
+                    for (final product in _previewLabels) _label(product),
                   ],
                 ),
-              if (_chosen.length > 60)
+              if (_totalLabels > _previewLabels.length)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    'Preview shows first 60 products; print/copy include all '
-                    '${_chosen.length}.',
-                    style: const TextStyle(color: kMuted),
+                    '+${_totalLabels - _previewLabels.length} more labels '
+                    'not shown in preview; Print selected, Share PDF and '
+                    'Copy label sheet include all $_totalLabels labels.',
+                    style: const TextStyle(
+                      color: kMuted,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
+              const SizedBox(height: 18),
+              const Text(
+                'Products',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  color: kGreen,
+                  fontSize: 16,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final product in _visible) _productRow(product),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed:
