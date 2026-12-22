@@ -993,20 +993,6 @@ class _AdminShellState extends State<AdminShell> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            final selectedProducts = store.products
-                .where((product) => selectedProductIds.contains(product.id))
-                .toList();
-            final firstSelectedProduct =
-                selectedProducts.isEmpty ? null : selectedProducts.first;
-            final query = productQuery.trim().toLowerCase();
-            final filteredProducts = store.products.where((product) {
-              if (query.isEmpty) return true;
-              return product.name.toLowerCase().contains(query) ||
-                  product.category.toLowerCase().contains(query) ||
-                  (product.barcode ?? '').contains(query) ||
-                  (product.internalBarcode ?? '').contains(query);
-            }).toList();
-            final customUrl = customImageUrl.text.trim();
             return Padding(
               padding: EdgeInsets.only(
                 left: 20,
@@ -1872,6 +1858,20 @@ class _AdminShellState extends State<AdminShell> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
+            final selectedProducts = store.products
+                .where((product) => selectedProductIds.contains(product.id))
+                .toList();
+            final firstSelectedProduct =
+                selectedProducts.isEmpty ? null : selectedProducts.first;
+            final query = productQuery.trim().toLowerCase();
+            final filteredProducts = store.products.where((product) {
+              if (query.isEmpty) return true;
+              return product.name.toLowerCase().contains(query) ||
+                  product.category.toLowerCase().contains(query) ||
+                  (product.barcode ?? '').contains(query) ||
+                  (product.internalBarcode ?? '').contains(query);
+            }).toList();
+            final customUrl = customImageUrl.text.trim();
             return Padding(
               padding: EdgeInsets.only(
                 left: 20,
