@@ -40,6 +40,8 @@ rules_version = '2';
 //   methods; staff write. Stripe secret/Zeller/Square tokens stay
 //   on a server only.
 // - gift_cards/promo_codes/referrals/notifications/reviews: parity v26.
+// - back_in_stock_requests/suppliers/purchase_orders/stock_batches/
+//   price_history/audit_log: smart features + operations v28.
 // - A manager creates staff documents manually in Firebase Console first.
 
 service cloud.firestore {
@@ -191,6 +193,33 @@ service cloud.firestore {
       allow read: if resource.data.status == 'approved' || isStaff() || (signedIn() && resource.data.customerId == request.auth.uid);
       allow create: if signedIn() && request.resource.data.customerId == request.auth.uid;
       allow update, delete: if isStaff();
+    }
+
+    // v28 smart features / operations.
+    match /back_in_stock_requests/{id} {
+      allow read: if isStaff() || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.branchId in ['cobblebank', 'delahey']
+        && request.resource.data.status == 'waiting';
+      allow update, delete: if isStaff();
+    }
+    match /suppliers/{id} {
+      allow read, create, update, delete: if isStaff();
+    }
+    match /purchase_orders/{id} {
+      allow read, create, update: if isStaff();
+      allow delete: if isManager();
+    }
+    match /stock_batches/{id} {
+      allow read, create, update, delete: if isStaff();
+    }
+    match /price_history/{id} {
+      allow read, create: if isStaff();
+      allow update, delete: if false;
+    }
+    match /audit_log/{id} {
+      allow read, create: if isStaff();
+      allow update, delete: if false;
     }
     match /staff/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kisaan_foods_admin/models.dart';
+import 'package:kisaan_foods_admin/operations_models.dart';
 
 void main() {
   test('sample money formatting', () {
@@ -190,5 +191,142 @@ void main() {
     expect(isValidEan13(code), isTrue);
     expect(code.startsWith('29'), isTrue);
     expect(memberRedemptionCode('KF-M-1001').length, 4);
+  });
+
+  test('operations contract maps and expiry alerts', () {
+    final now = DateTime.now();
+    final batch = StockBatch(
+      id: 'b1',
+      productId: 'p1',
+      productName: 'Paneer',
+      branchId: 'delahey',
+      batchCode: 'B-1',
+      expiryDate: now.add(const Duration(days: 14)),
+      qty: 4,
+    );
+    expect(batch.expiringSoon, isTrue);
+    expect(batch.isExpired, isFalse);
+    expect(batch.toMap()['expiryDate'], opsDateOnly(batch.expiryDate));
+    final expired = StockBatch.fromMap('b2', <String, dynamic>{
+      'productId': 'p1',
+      'productName': 'Paneer',
+      'branchId': 'cobblebank',
+      'batchCode': 'B-0',
+      'expiryDate': opsDateOnly(now.subtract(const Duration(days: 1))),
+      'qty': 2,
+      'createdAt': now.toIso8601String(),
+    });
+    expect(expired.isExpired, isTrue);
+    expect(expired.needsAlert, isTrue);
+
+    final po = PurchaseOrder.fromMap('po1', <String, dynamic>{
+      'supplier': 'Wholesale',
+      'branchId': 'cobblebank',
+      'status': 'ordered',
+      'items': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'productId': 'p1',
+          'name': 'Paneer',
+          'qty': 3,
+          'cost': 2.5,
+        },
+      ],
+      'total': 7.5,
+      'createdAt': now.toIso8601String(),
+      'receivedAt': null,
+    });
+    expect(po.total, 7.5);
+    expect(po.isOpen, isTrue);
+    expect(po.toMap()['items'], isA<List<dynamic>>());
+
+    final request = BackInStockRequest.fromMap('r1', <String, dynamic>{
+      'productId': 'p1',
+      'productName': 'Paneer',
+      'branchId': 'cobblebank',
+      'customerId': 'c1',
+      'email': 'a@example.com',
+      'status': 'pending',
+      'createdAt': now.toIso8601String(),
+    });
+    expect(request.isPending, isTrue);
+  });
+
+  test('reorder and GST export CSV with 1/11 estimate', () {
+    final product = Product(
+      id: 'p1',
+      name: 'Rice, Basmati',
+      category: 'Atta & Rice',
+      unit: '5 kg',
+      price: 11,
+      stockByBranch: <String, int>{'cobblebank': 2, 'delahey': 20},
+      costPrice: 8,
+    );
+    final csv = reorderCsv(
+        <({Product product, String branchId})>[
+          (product: product, branchId: 'cobblebank'),
+        ]);
+    expect(csv, contains('"Rice, Basmati"'));
+    expect(csv, contains(',18,8.00,144.00'));
+    expect(gstEstimate(110), 10);
+    expect(suggestedReorderQty(2), 18);
+
+    final export = buildSalesExport(
+      orders: <ShopOrder>[
+        ShopOrder(
+          id: 'o1',
+          pickupCode: 'KF1',
+          customerName: 'A',
+          customerPhone: '',
+          customerId: 'c1',
+          items: const <OrderItem>[],
+          total: 110,
+          pickupTime: '',
+          createdAt: DateTime(2026, 12, 22),
+          status: 'completed',
+        ),
+        ShopOrder(
+          id: 'o2',
+          pickupCode: 'KF2',
+          customerName: 'B',
+          customerPhone: '',
+          customerId: 'c2',
+          items: const <OrderItem>[],
+          total: 55,
+          pickupTime: '',
+          createdAt: DateTime(2026, 12, 22),
+          status: 'cancelled',
+        ),
+      ],
+      posSales: const <PosSale>[],
+      branchFilter: 'all',
+    );
+    expect(export.orderCount, 1);
+    expect(export.combinedTotal, 110);
+    expect(export.gst, 10);
+    expect(export.csv, contains('GST estimate only'));
+  });
+
+  test('offer scheduling window', () {
+    final now = DateTime.now();
+    final live = Offer(
+      id: 'of1',
+      title: 'Live',
+      detail: '',
+      startsAt: now.subtract(const Duration(days: 1)),
+      endsAt: now,
+    );
+    expect(live.activeAt('cobblebank'), isTrue);
+    expect(live.scheduleStatusLabel, 'Live');
+    final future = Offer(
+      id: 'of2',
+      title: 'Future',
+      detail: '',
+      startsAt: now.add(const Duration(days: 2)),
+    );
+    expect(future.activeAt('cobblebank'), isFalse);
+    expect(future.scheduleStatusLabel, 'Scheduled');
+    final roundTrip = Offer.fromMap('of1', live.toMap());
+    expect(roundTrip.startsAt, isNotNull);
+    expect(roundTrip.endsAt, isNotNull);
   });
 }

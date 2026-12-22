@@ -18,6 +18,7 @@ import 'bill_parser.dart';
 import 'desktop_support.dart';
 import 'firebase_options.dart';
 import 'models.dart';
+import 'operations_models.dart';
 import 'payment_config.dart';
 import 'product_images.dart';
 import 'sample_data.dart';
@@ -32,6 +33,7 @@ class AdminStore extends ChangeNotifier {
       loyaltyAccounts = sampleLoyaltyAccounts();
       loyaltyTransactions = sampleLoyaltyTransactions();
       posSales = samplePosSales();
+      _seedSampleOperations();
     }
     _loadPaymentProviderSettings();
     if (kFirebaseConfigured) {
@@ -255,6 +257,432 @@ class AdminStore extends ChangeNotifier {
     await _write(()=>FirebaseFirestore.instance.collection('referrals').doc(rec.id).set(rec.toMap(),SetOptions(merge:true)));
     return friend==null?'Referral approved. Friend loyalty account not found yet; referrer 200 pts to credit when account identified.':'Referral approved: friend +${rec.friendPoints} pts. Referrer +${rec.referrerPoints} pts when referrer account identified by code.';
   }
+
+
+
+  // ---- Operations (v27): suppliers, purchase orders, expiry batches,
+  // price history, audit log, back-in-stock requests, staff view ----
+  List<Supplier> suppliers = <Supplier>[];
+  List<PurchaseOrder> purchaseOrders = <PurchaseOrder>[];
+  List<StockBatch> stockBatches = <StockBatch>[];
+  List<PriceHistoryEntry> priceHistory = <PriceHistoryEntry>[];
+  List<AuditEntry> auditLog = <AuditEntry>[];
+  List<BackInStockRequest> backInStockRequests = <BackInStockRequest>[];
+  List<StaffMemberView> staffMembers = <StaffMemberView>[];
+
+  /// Set when an operations collection cannot load (usually the updated
+  /// firestore.rules for these collections are not published yet).
+  String? operationsError;
+
+  String get _actor {
+    final email = staffEmail?.trim();
+    if (email != null && email.isNotEmpty && email != 'Sample mode') {
+      return email;
+    }
+    return accountName;
+  }
+
+  int _opsCounter = 0;
+  String _opsId(String prefix) {
+    _opsCounter++;
+    return '$prefix-${DateTime.now().microsecondsSinceEpoch}-$_opsCounter';
+  }
+
+  AuditEntry _auditEntry(String action, String details, String branchId) =>
+      AuditEntry(
+        id: _opsId('audit'),
+        action: action,
+        details: details,
+        actor: _actor,
+        branchId: branchId,
+      );
+
+  void _seedSampleOperations() {
+    final now = DateTime.now();
+    suppliers = <Supplier>[
+      Supplier(
+          id: 'sample-supplier-1',
+          name: 'Sample Wholesale Foods',
+          phone: '0400 000 000',
+          email: 'orders@sample-wholesale.example'),
+      Supplier(
+          id: 'sample-supplier-2',
+          name: 'Sample Dairy Co',
+          phone: '0400 000 001',
+          active: false),
+    ];
+    stockBatches = <StockBatch>[
+      StockBatch(
+        id: 'sample-batch-1',
+        productId: 'ext-aashirvaad-atta',
+        productName: 'Aashirvaad Atta (sample)',
+        branchId: 'cobblebank',
+        batchCode: 'SAMPLE-EXP-SOON',
+        expiryDate: now.add(const Duration(days: 6)),
+        qty: 8,
+      ),
+      StockBatch(
+        id: 'sample-batch-2',
+        productId: 'ext-daawat-biryani',
+        productName: 'Daawat Biryani Basmati Rice (sample)',
+        branchId: 'delahey',
+        batchCode: 'SAMPLE-EXPIRED',
+        expiryDate: now.subtract(const Duration(days: 2)),
+        qty: 3,
+      ),
+    ];
+    purchaseOrders = <PurchaseOrder>[
+      PurchaseOrder(
+        id: 'sample-po-1',
+        supplier: 'Sample Wholesale Foods',
+        branchId: 'cobblebank',
+        items: <PurchaseOrderItem>[
+          PurchaseOrderItem(
+              productId: 'ext-aashirvaad-atta',
+              name: 'Aashirvaad Atta',
+              qty: 10,
+              cost: 15.40),
+        ],
+      ),
+    ];
+    backInStockRequests = <BackInStockRequest>[
+      BackInStockRequest(
+        id: 'sample-bis-1',
+        productId: 'ext-aashirvaad-atta',
+        productName: 'Aashirvaad Atta (sample)',
+        branchId: 'cobblebank',
+        customerId: 'sample-customer',
+        email: 'sample.customer@example.com',
+      ),
+    ];
+  }
+
+  Future<String?> saveSupplier(Supplier supplier,
+      {required bool isNew}) async {
+    if (supplier.name.trim().isEmpty) return 'Enter a supplier name.';
+    supplier.name = supplier.name.trim();
+    supplier.phone = supplier.phone.trim();
+    supplier.email = supplier.email.trim();
+    final index = suppliers.indexWhere((item) => item.id == supplier.id);
+    if (index >= 0) {
+      suppliers[index] = supplier;
+    } else {
+      suppliers = <Supplier>[supplier, ...suppliers];
+    }
+    notifyListeners();
+    await _write(() => FirebaseFirestore.instance
+        .collection('suppliers')
+        .doc(supplier.id)
+        .set(supplier.toMap()));
+    return null;
+  }
+
+  Future<void> deleteSupplier(Supplier supplier) async {
+    suppliers.removeWhere((item) => item.id == supplier.id);
+    notifyListeners();
+    await _write(() => FirebaseFirestore.instance
+        .collection('suppliers')
+        .doc(supplier.id)
+        .delete());
+  }
+
+  Future<String?> createPurchaseOrder(PurchaseOrder order) async {
+    if (order.supplier.trim().isEmpty) return 'Choose or enter a supplier.';
+    final items =
+        order.items.where((item) => item.qty > 0 && item.cost >= 0).toList();
+    if (items.isEmpty) return 'Add at least one item with quantity.';
+    order.items = items;
+    order.supplier = order.supplier.trim();
+    final audit = _auditEntry(
+      'purchase_order_created',
+      'PO for ${order.supplier}: ${order.totalQty} units, '
+          '${money(order.total)} to ${branchById(order.branchId).name}',
+      order.branchId,
+    );
+    purchaseOrders = <PurchaseOrder>[order, ...purchaseOrders];
+    auditLog = <AuditEntry>[audit, ...auditLog];
+    notifyListeners();
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      batch.set(
+          db.collection('purchase_orders').doc(order.id), order.toMap());
+      batch.set(db.collection('audit_log').doc(audit.id), audit.toMap());
+      await batch.commit();
+    });
+    return null;
+  }
+
+  /// Receive a purchase order: branch stock goes up ONCE. In Firebase
+  /// mode a transaction re-reads the PO document, so a second receive
+  /// (double tap, another device) sees status received and adds nothing.
+  /// Returns a message for the snackbar.
+  Future<String> receivePurchaseOrder(PurchaseOrder order) async {
+    if (order.isReceived) return 'Already received - stock not added again.';
+    if (order.status == 'cancelled') return 'This PO is cancelled.';
+    final branchId = order.branchId;
+    final receivedAt = DateTime.now();
+    final audit = _auditEntry(
+      'purchase_order_received',
+      'Received PO from ${order.supplier}: ${order.totalQty} units, '
+          '${money(order.total)} into ${branchById(branchId).name}',
+      branchId,
+    );
+
+    // Local products that will change (missing products are reported,
+    // never invented).
+    final missing = <String>[];
+    final localMovements = <StockMovement>[];
+    void applyLocal() {
+      for (final item in order.items) {
+        final product = productById(item.productId);
+        if (product == null) {
+          missing.add(item.name);
+          continue;
+        }
+        final newStock = product.stockAt(branchId) + item.qty;
+        product.stockByBranch[branchId] = newStock;
+        localMovements.add(_movement(
+          product: product,
+          branchId: branchId,
+          change: item.qty,
+          newStock: newStock,
+          reason: 'Stock received',
+          note: 'Purchase order ${order.id} (${order.supplier})',
+        ));
+      }
+      order.status = 'received';
+      order.receivedAt = receivedAt;
+      stockMovements = <StockMovement>[...localMovements, ...stockMovements];
+      auditLog = <AuditEntry>[audit, ...auditLog];
+      notifyListeners();
+    }
+
+    if (!kFirebaseConfigured) {
+      applyLocal();
+      return missing.isEmpty
+          ? 'Received: stock added at ${branchById(branchId).name}.'
+          : 'Received, but not in catalog (stock skipped): '
+              '${missing.join(', ')}';
+    }
+
+    try {
+      final db = FirebaseFirestore.instance;
+      var alreadyReceived = false;
+      final movements = <StockMovement>[];
+      await db.runTransaction((tx) async {
+        // Transaction callbacks can retry: reset accumulators each run.
+        alreadyReceived = false;
+        movements.clear();
+        missing.clear();
+        final poRef = db.collection('purchase_orders').doc(order.id);
+        final poSnap = await tx.get(poRef);
+        if (poSnap.exists && poSnap.data()?['status'] == 'received') {
+          alreadyReceived = true;
+          return;
+        }
+        // Read every product first (transactions need reads before writes).
+        final productSnaps = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+        for (final item in order.items) {
+          if (item.productId.isEmpty ||
+              productSnaps.containsKey(item.productId)) {
+            continue;
+          }
+          productSnaps[item.productId] =
+              await tx.get(db.collection('products').doc(item.productId));
+        }
+        final newStockByProduct = <String, Map<String, int>>{};
+        for (final item in order.items) {
+          final snap = productSnaps[item.productId];
+          final local = productById(item.productId);
+          if (snap == null || !snap.exists) {
+            if (local == null) missing.add(item.name);
+            continue;
+          }
+          final stock = newStockByProduct.putIfAbsent(item.productId, () {
+            final raw = snap.data()?['stockByBranch'];
+            return <String, int>{
+              for (final branch in kAllBranchIds)
+                branch: raw is Map
+                    ? (raw[branch] as num?)?.toInt() ?? 0
+                    : local?.stockAt(branch) ?? 0,
+            };
+          });
+          stock[branchId] = (stock[branchId] ?? 0) + item.qty;
+          if (local != null) {
+            movements.add(_movement(
+              product: local,
+              branchId: branchId,
+              change: item.qty,
+              newStock: stock[branchId]!,
+              reason: 'Stock received',
+              note: 'Purchase order ${order.id} (${order.supplier})',
+            ));
+          }
+        }
+        order.status = 'received';
+        order.receivedAt = receivedAt;
+        tx.set(poRef, order.toMap());
+        newStockByProduct.forEach((productId, stock) {
+          tx.set(
+            db.collection('products').doc(productId),
+            <String, dynamic>{
+              'stockByBranch': stock,
+              'stock': stock.values.fold(0, (sum, value) => sum + value),
+            },
+            SetOptions(merge: true),
+          );
+        });
+        for (final movement in movements) {
+          tx.set(db.collection('stock_movements').doc(movement.id),
+              movement.toMap());
+        }
+        tx.set(db.collection('audit_log').doc(audit.id), audit.toMap());
+      });
+      if (alreadyReceived) {
+        order.status = 'received';
+        notifyListeners();
+        return 'Already received on another device - stock not added again.';
+      }
+      // Reflect the committed stock locally (Firestore stream will agree).
+      for (final movement in movements) {
+        productById(movement.productId)?.stockByBranch[branchId] =
+            movement.newStock;
+      }
+      stockMovements = <StockMovement>[...movements, ...stockMovements];
+      auditLog = <AuditEntry>[audit, ...auditLog];
+      notifyListeners();
+      return missing.isEmpty
+          ? 'Received: stock added at ${branchById(branchId).name}.'
+          : 'Received, but not in catalog (stock skipped): '
+              '${missing.join(', ')}';
+    } catch (error) {
+      order.status = 'ordered';
+      order.receivedAt = null;
+      lastError = 'PO receive failed: $error';
+      notifyListeners();
+      return 'Receive failed - nothing was added. $error';
+    }
+  }
+
+  Future<String?> cancelPurchaseOrder(PurchaseOrder order) async {
+    if (order.isReceived) return 'Received PO cannot be cancelled.';
+    order.status = 'cancelled';
+    notifyListeners();
+    await _write(() => FirebaseFirestore.instance
+        .collection('purchase_orders')
+        .doc(order.id)
+        .set(order.toMap(), SetOptions(merge: true)));
+    return null;
+  }
+
+  /// Add an expiry batch. Tracking only: branch stock is NOT changed
+  /// (stock goes up when a PO is received / stock is set by hand), so a
+  /// batch never double-counts units already on the shelf.
+  Future<String?> addStockBatch(StockBatch batch) async {
+    if (batch.productId.isEmpty) return 'Choose a product.';
+    if (batch.qty <= 0) return 'Enter a quantity above zero.';
+    if (batch.batchCode.trim().isEmpty) {
+      batch.batchCode = 'BATCH-${opsDateOnly(batch.expiryDate)}';
+    }
+    final audit = _auditEntry(
+      'stock_batch_added',
+      'Batch ${batch.batchCode}: ${batch.qty} x ${batch.productName} at '
+          '${branchById(batch.branchId).name}, expires '
+          '${opsDateLabel(batch.expiryDate)}',
+      batch.branchId,
+    );
+    stockBatches = <StockBatch>[batch, ...stockBatches]
+      ..sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
+    auditLog = <AuditEntry>[audit, ...auditLog];
+    notifyListeners();
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final writeBatch = db.batch();
+      writeBatch.set(
+          db.collection('stock_batches').doc(batch.id), batch.toMap());
+      writeBatch.set(db.collection('audit_log').doc(audit.id), audit.toMap());
+      await writeBatch.commit();
+    });
+    return null;
+  }
+
+  Future<void> deleteStockBatch(StockBatch batch) async {
+    stockBatches.removeWhere((item) => item.id == batch.id);
+    notifyListeners();
+    await _write(() => FirebaseFirestore.instance
+        .collection('stock_batches')
+        .doc(batch.id)
+        .delete());
+  }
+
+  Future<void> markBackInStockNotified(BackInStockRequest request) async {
+    if (!request.isPending) return;
+    request.status = 'notified';
+    final audit = _auditEntry(
+      'back_in_stock_notified',
+      '${request.productName} at ${branchById(request.branchId).name} '
+          'marked notified for ${request.email}',
+      request.branchId,
+    );
+    auditLog = <AuditEntry>[audit, ...auditLog];
+    notifyListeners();
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      // Merge only status so the customer's original fields stay intact.
+      batch.set(
+        db.collection('back_in_stock_requests').doc(request.id),
+        <String, dynamic>{'status': 'notified'},
+        SetOptions(merge: true),
+      );
+      batch.set(db.collection('audit_log').doc(audit.id), audit.toMap());
+      await batch.commit();
+    });
+  }
+
+  List<StockBatch> batchesFor(String branchFilter) => stockBatches
+      .where((batch) =>
+          branchFilter == 'all' || batch.branchId == branchFilter)
+      .toList()
+    ..sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
+
+  int expiryAlertCountFor(String branchFilter) =>
+      batchesFor(branchFilter).where((batch) => batch.needsAlert).length;
+
+  List<PurchaseOrder> purchaseOrdersFor(String branchFilter) =>
+      purchaseOrders
+          .where((order) =>
+              branchFilter == 'all' || order.branchId == branchFilter)
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  List<BackInStockRequest> backInStockFor(String branchFilter) =>
+      backInStockRequests
+          .where((request) =>
+              branchFilter == 'all' || request.branchId == branchFilter)
+          .toList()
+        ..sort((a, b) {
+          if (a.isPending != b.isPending) return a.isPending ? -1 : 1;
+          return b.createdAt.compareTo(a.createdAt);
+        });
+
+  List<PriceHistoryEntry> priceHistoryFor(String branchFilter) =>
+      priceHistory
+          .where((entry) =>
+              branchFilter == 'all' ||
+              entry.branchId == 'all' ||
+              entry.branchId == branchFilter)
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  List<AuditEntry> auditLogFor(String branchFilter) => auditLog
+      .where((entry) =>
+          branchFilter == 'all' ||
+          entry.branchId == 'all' ||
+          entry.branchId == branchFilter)
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
 
   LoyaltyAccount? loyaltyAccountFor(String customerId) {
@@ -1846,19 +2274,55 @@ class AdminStore extends ChangeNotifier {
     if (!product.hasInternalBarcode) {
       product.internalBarcode = _uniqueInternalBarcode(product);
     }
+    // Price change on an existing product is recorded in price_history
+    // plus audit_log, in the same write as the product itself. The
+    // product price is shared, so branchId is 'all' (both branches).
+    PriceHistoryEntry? priceChange;
+    AuditEntry? audit;
     if (isNew) {
       products = <Product>[product, ...products];
     } else {
       final index = products.indexWhere((item) => item.id == product.id);
+      final previous = index >= 0 ? products[index] : null;
+      if (previous != null &&
+          (previous.price - product.price).abs() > 0.0001) {
+        priceChange = PriceHistoryEntry(
+          id: _opsId('price'),
+          productId: product.id,
+          productName: product.name,
+          oldPrice: previous.price,
+          newPrice: product.price,
+          branchId: 'all',
+          changedBy: _actor,
+        );
+        audit = _auditEntry(
+          'price_change',
+          '${product.name}: ${money(previous.price)} -> '
+              '${money(product.price)} (both branches)',
+          'all',
+        );
+        priceHistory = <PriceHistoryEntry>[priceChange, ...priceHistory];
+        auditLog = <AuditEntry>[audit, ...auditLog];
+      }
       if (index >= 0) products[index] = product;
     }
     notifyListeners();
-    await _write(
-      () => FirebaseFirestore.instance
-          .collection('products')
-          .doc(product.id)
-          .set(product.toMap()),
-    );
+    final change = priceChange;
+    final auditEntry = audit;
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      if (change == null || auditEntry == null) {
+        await db.collection('products').doc(product.id).set(product.toMap());
+        return;
+      }
+      final batch = db.batch();
+      batch.set(db.collection('products').doc(product.id), product.toMap());
+      batch.set(
+          db.collection('price_history').doc(change.id), change.toMap());
+      batch.set(
+          db.collection('audit_log').doc(auditEntry.id), auditEntry.toMap());
+      await batch.commit();
+    });
   }
 
   Future<void> deleteProduct(Product product) async {
@@ -2307,6 +2771,75 @@ class AdminStore extends ChangeNotifier {
       _subs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
       _subs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((a,b)=>b.createdAt.compareTo(a.createdAt));notifyListeners();},onError:(Object _){}));
       _subs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
+      // Operations (v27). Errors are surfaced once on the Operations
+      // page (operationsError), not as a global banner, because the
+      // updated rules for these collections may not be published yet.
+      void opsError(String collection, Object error) {
+        operationsError ??=
+            'Operations data ($collection) could not load. Publish the '
+            'updated firestore.rules for suppliers, purchase_orders, '
+            'stock_batches, price_history, audit_log and '
+            'back_in_stock_requests, then reopen Admin. $error';
+        notifyListeners();
+      }
+
+      _subs.add(db.collection('suppliers').snapshots().listen((snap) {
+        suppliers = snap.docs
+            .map((d) => Supplier.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        notifyListeners();
+      }, onError: (Object e) => opsError('suppliers', e)));
+      _subs.add(db.collection('purchase_orders').snapshots().listen((snap) {
+        purchaseOrders = snap.docs
+            .map((d) => PurchaseOrder.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        notifyListeners();
+      }, onError: (Object e) => opsError('purchase_orders', e)));
+      _subs.add(db.collection('stock_batches').snapshots().listen((snap) {
+        stockBatches = snap.docs
+            .map((d) => StockBatch.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
+        notifyListeners();
+      }, onError: (Object e) => opsError('stock_batches', e)));
+      _subs.add(db
+          .collection('price_history')
+          .orderBy('createdAt', descending: true)
+          .limit(300)
+          .snapshots()
+          .listen((snap) {
+        priceHistory = snap.docs
+            .map((d) => PriceHistoryEntry.fromMap(d.id, d.data()))
+            .toList();
+        notifyListeners();
+      }, onError: (Object e) => opsError('price_history', e)));
+      _subs.add(db
+          .collection('audit_log')
+          .orderBy('createdAt', descending: true)
+          .limit(300)
+          .snapshots()
+          .listen((snap) {
+        auditLog =
+            snap.docs.map((d) => AuditEntry.fromMap(d.id, d.data())).toList();
+        notifyListeners();
+      }, onError: (Object e) => opsError('audit_log', e)));
+      _subs.add(db.collection('back_in_stock_requests').snapshots().listen(
+          (snap) {
+        backInStockRequests = snap.docs
+            .map((d) => BackInStockRequest.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        notifyListeners();
+      }, onError: (Object e) => opsError('back_in_stock_requests', e)));
+      _subs.add(db.collection('staff').snapshots().listen((snap) {
+        staffMembers = snap.docs
+            .map((d) => StaffMemberView.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => a.role.compareTo(b.role));
+        notifyListeners();
+      }, onError: (Object _) {}));
       _subs.add(
         db
             .collection('stock_movements')

@@ -12,6 +12,7 @@ import 'categories_page.dart';
 import 'firebase_options.dart';
 import 'import_page.dart';
 import 'models.dart';
+import 'operations_page.dart';
 import 'payments_page.dart';
 import 'product_thumb.dart';
 import 'pos_page.dart';
@@ -571,6 +572,11 @@ class _AdminShellState extends State<AdminShell> {
                             Text(
                               '${order.customerPhone} - Pickup ${order.pickupTime}',
                               style: const TextStyle(color: kMuted),
+                            ),
+                            Text(
+                              'Substitution: ${substitutionPreferenceLabel(order.substitutionPreference)}',
+                              style: const TextStyle(
+                                  color: kMuted, fontWeight: FontWeight.w700),
                             ),
                             Text(
                               'Placed ${DateFormat('d MMM h:mm a').format(order.createdAt)} - ${order.paymentMethod} - ${order.paymentStatusLabel}',
@@ -1561,6 +1567,19 @@ class _AdminShellState extends State<AdminShell> {
           icon: const Icon(Icons.label_outline),
           label: const Text('Print barcode labels - selected / all'),
         ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => OperationsPage(store: store),
+            ),
+          ),
+          icon: const Icon(Icons.assignment_outlined),
+          label: Text(
+            'Operations - expiry, suppliers, PO, reorder, audit'
+            '${store.expiryAlertCountFor(branchFilter) > 0 ? ' (${store.expiryAlertCountFor(branchFilter)} expiry alerts)' : ''}',
+          ),
+        ),
         const SizedBox(height: 12),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1759,6 +1778,8 @@ class _AdminShellState extends State<AdminShell> {
                     ),
                     subtitle: Text(
                       '${offer.detail}\n${branchNamesLabel(offer.branchIds)}'
+                      ' - ${offer.scheduleStatusLabel}'
+                      ' - ${offer.windowLabel}'
                       '${offer.isSample ? ' - Extracted/sample' : ''}',
                     ),
                     isThreeLine: true,
@@ -1803,6 +1824,9 @@ class _AdminShellState extends State<AdminShell> {
     var active = existing?.isActive ?? true;
     var atCobblebank = existing?.branchIds.contains('cobblebank') ?? true;
     var atDelahey = existing?.branchIds.contains('delahey') ?? true;
+    DateTime? startsAt = existing?.startsAt;
+    DateTime? endsAt = existing?.endsAt;
+    String? scheduleError;
     final formKey = GlobalKey<FormState>();
 
     final saved = await showModalBottomSheet<bool>(
@@ -1878,11 +1902,107 @@ class _AdminShellState extends State<AdminShell> {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Schedule (optional)',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w900, color: kGreen),
+                    ),
+                    const Text(
+                      'Offer shows only inside this window when active. '
+                      'End date is inclusive.',
+                      style: TextStyle(color: kMuted, fontSize: 12),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: startsAt ?? DateTime.now(),
+                              firstDate: DateTime.now()
+                                  .subtract(const Duration(days: 365)),
+                              lastDate: DateTime.now()
+                                  .add(const Duration(days: 365 * 2)),
+                            );
+                            if (picked != null) {
+                              setSheetState(() {
+                                startsAt = picked;
+                                scheduleError = null;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_month_outlined,
+                              size: 16),
+                          label: Text(startsAt == null
+                              ? 'Start date: none'
+                              : 'Starts ${startsAt!.day}/${startsAt!.month}/${startsAt!.year}'),
+                        ),
+                        if (startsAt != null)
+                          TextButton(
+                            onPressed: () =>
+                                setSheetState(() => startsAt = null),
+                            child: const Text('Clear start'),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: endsAt ??
+                                  DateTime.now()
+                                      .add(const Duration(days: 7)),
+                              firstDate: DateTime.now()
+                                  .subtract(const Duration(days: 365)),
+                              lastDate: DateTime.now()
+                                  .add(const Duration(days: 365 * 2)),
+                            );
+                            if (picked != null) {
+                              setSheetState(() {
+                                endsAt = picked;
+                                scheduleError = null;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.event_busy_outlined,
+                              size: 16),
+                          label: Text(endsAt == null
+                              ? 'End date: none'
+                              : 'Ends ${endsAt!.day}/${endsAt!.month}/${endsAt!.year}'),
+                        ),
+                        if (endsAt != null)
+                          TextButton(
+                            onPressed: () =>
+                                setSheetState(() => endsAt = null),
+                            child: const Text('Clear end'),
+                          ),
+                      ],
+                    ),
+                    if (scheduleError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          scheduleError!,
+                          style: const TextStyle(
+                            color: Colors.red,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
                         onPressed: () {
+                          if (startsAt != null &&
+                              endsAt != null &&
+                              endsAt!.isBefore(startsAt!)) {
+                            setSheetState(() => scheduleError =
+                                'End date must be on or after start date.');
+                            return;
+                          }
                           if ((formKey.currentState?.validate() ?? false) &&
                               (atCobblebank || atDelahey)) {
                             Navigator.of(sheetContext).pop(true);
@@ -1911,6 +2031,8 @@ class _AdminShellState extends State<AdminShell> {
       ],
       isActive: active,
       isSample: existing?.isSample ?? false,
+      startsAt: startsAt,
+      endsAt: endsAt,
     );
     await store.saveOffer(offer, isNew: isNew);
   }
@@ -2622,6 +2744,27 @@ class _AdminShellState extends State<AdminShell> {
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: _openCategories,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.assignment_outlined, color: kGreen),
+            title: const Text(
+              'Operations',
+              style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
+            ),
+            subtitle: const Text(
+              'Expiry batches, suppliers and purchase orders, reorder '
+              'CSV, price history, staff roles and audit log, GST '
+              'export, back-in-stock requests.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => OperationsPage(store: store),
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 16),

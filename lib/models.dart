@@ -598,6 +598,35 @@ class OrderItem {
   }
 }
 
+/// Substitution preference saved on every pickup order as
+/// `substitutionPreference` (also the customer's profile preference).
+/// Values: allow_similar | call_me | no_substitution.
+const List<String> kSubstitutionPreferences = <String>[
+  'allow_similar',
+  'call_me',
+  'no_substitution',
+];
+
+String normalizeSubstitutionPreference(String? value) {
+  final clean = (value ?? '').trim().toLowerCase().replaceAll(' ', '_');
+  if (clean == 'call_me' || clean == 'call') return 'call_me';
+  if (clean == 'no_substitution' || clean == 'none' || clean == 'no') {
+    return 'no_substitution';
+  }
+  return 'allow_similar';
+}
+
+String substitutionPreferenceLabel(String? value) {
+  switch (normalizeSubstitutionPreference(value)) {
+    case 'call_me':
+      return 'Call me';
+    case 'no_substitution':
+      return 'No substitution';
+    default:
+      return 'Allow similar';
+  }
+}
+
 /// Order status flow shared by both apps:
 /// new -> packing -> ready -> completed (or cancelled).
 /// Every order is tagged with the branch it must be picked up from.
@@ -642,6 +671,7 @@ class ShopOrder {
     this.giftCardAmount = 0,
     this.giftCardRestored = false,
     this.referralCode,
+    this.substitutionPreference = 'allow_similar',
     this.stockDeducted = false,
     Map<String, int>? stockDeductedQty,
   }) : stockDeductedQty = stockDeductedQty ?? <String, int>{};
@@ -720,6 +750,9 @@ class ShopOrder {
   bool giftCardRestored;
   final String? referralCode;
 
+  /// allow_similar | call_me | no_substitution (see helpers above).
+  final String substitutionPreference;
+
   double get itemsSubtotal => subtotal ?? total + loyaltyDiscount;
 
   /// True once Admin completed this order and branch stock was deducted.
@@ -774,6 +807,8 @@ class ShopOrder {
         'giftCardAmount': giftCardAmount,
         'giftCardRestored': giftCardRestored,
         'referralCode': referralCode,
+        'substitutionPreference':
+            normalizeSubstitutionPreference(substitutionPreference),
         'stockDeducted': stockDeducted,
         'stockDeductedQty': stockDeductedQty,
       };
@@ -849,6 +884,8 @@ class ShopOrder {
       giftCardAmount: (map['giftCardAmount'] as num?)?.toDouble() ?? 0,
       giftCardRestored: map['giftCardRestored'] == true,
       referralCode: map['referralCode']?.toString(),
+      substitutionPreference:
+          normalizeSubstitutionPreference(map['substitutionPreference']?.toString()),
       stockDeducted: map['stockDeducted'] == true,
       stockDeductedQty: deductedQty,
     );
@@ -863,6 +900,8 @@ class Offer {
     List<String>? branchIds,
     this.isActive = true,
     this.isSample = false,
+    this.startsAt,
+    this.endsAt,
   }) : branchIds = branchIds ?? List<String>.from(kAllBranchIds);
 
   final String id;
@@ -874,7 +913,44 @@ class Offer {
   bool isActive;
   final bool isSample;
 
-  bool activeAt(String branchId) => isActive && branchIds.contains(branchId);
+  /// Optional scheduling window (v27). Null = no start/end limit.
+  /// [endsAt] is inclusive: the offer runs through that day.
+  DateTime? startsAt;
+  DateTime? endsAt;
+
+  bool get inWindow {
+    final now = DateTime.now();
+    if (startsAt != null && now.isBefore(startsAt!)) return false;
+    if (endsAt != null) {
+      final endOfDay =
+          DateTime(endsAt!.year, endsAt!.month, endsAt!.day, 23, 59, 59);
+      if (now.isAfter(endOfDay)) return false;
+    }
+    return true;
+  }
+
+  /// Live for customers: switched on, at this branch, inside window.
+  bool activeAt(String branchId) =>
+      isActive && branchIds.contains(branchId) && inWindow;
+
+  String get windowLabel {
+    String fmt(DateTime date) =>
+        '${date.day}/${date.month}/${date.year}';
+    if (startsAt == null && endsAt == null) return 'No date limit';
+    if (startsAt != null && endsAt != null) {
+      return '${fmt(startsAt!)} - ${fmt(endsAt!)}';
+    }
+    if (startsAt != null) return 'From ${fmt(startsAt!)}';
+    return 'Until ${fmt(endsAt!)}';
+  }
+
+  String get scheduleStatusLabel {
+    if (!isActive) return 'Off';
+    final now = DateTime.now();
+    if (startsAt != null && now.isBefore(startsAt!)) return 'Scheduled';
+    if (!inWindow) return 'Ended';
+    return 'Live';
+  }
 
   Map<String, dynamic> toMap() => <String, dynamic>{
         'title': title,
@@ -882,9 +958,22 @@ class Offer {
         'branchIds': branchIds,
         'isActive': isActive,
         'isSample': isSample,
+        'startsAt': startsAt?.toUtc().toIso8601String(),
+        'endsAt': endsAt?.toUtc().toIso8601String(),
       };
 
   factory Offer.fromMap(String id, Map<String, dynamic> map) {
+    DateTime? parseDate(Object? raw) {
+      if (raw is String) return DateTime.tryParse(raw);
+      try {
+        final value = (raw as dynamic)?.toDate();
+        if (value is DateTime) return value;
+      } catch (_) {
+        // Not a Timestamp-like value.
+      }
+      return null;
+    }
+
     return Offer(
       id: id,
       title: (map['title'] ?? 'Offer').toString(),
@@ -892,6 +981,8 @@ class Offer {
       branchIds: branchIdsFromMap(map),
       isActive: map['isActive'] != false,
       isSample: map['isSample'] == true,
+      startsAt: parseDate(map['startsAt']),
+      endsAt: parseDate(map['endsAt']),
     );
   }
 }
