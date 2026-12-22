@@ -1,12 +1,14 @@
 // Admin barcode labels: generate Kisaan internal barcodes for all
 // products, select all/category, set quantities and label size,
-// preview shelf labels and copy the label sheet for printing.
+// preview shelf labels, print them (PDF print preview) and copy
+// the label sheet.
 // Manufacturer pack barcode stays separate and is shown small.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_theme.dart';
+import 'barcode_label_print.dart';
 import 'barcode_widget.dart';
 import 'models.dart';
 import 'store.dart';
@@ -27,6 +29,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   String _branchId = kDefaultBranchId;
   String _size = '50x30';
   bool _generating = false;
+  bool _printing = false;
   bool _seededSelection = false;
 
   AdminStore get store => widget.store;
@@ -193,9 +196,9 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               Text(
                 _size == 'a4'
                     ? 'A4 sheet: labels laid out 3 across for a normal '
-                        'printer. Copy the sheet below to print.'
-                    : 'Preview at $_size mm proportions. Copy the sheet '
-                        'below for your label printer.',
+                        'printer. Tap Print labels for print preview.'
+                    : 'Preview at $_size mm proportions. Print labels '
+                        'makes one label per page for a label roll.',
                 style: const TextStyle(color: kMuted),
               ),
               const SizedBox(height: 10),
@@ -220,22 +223,54 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    'Preview shows first 60 products; copy includes all '
+                    'Preview shows first 60 products; print/copy include all '
                     '${_chosen.length}.',
                     style: const TextStyle(color: kMuted),
                   ),
                 ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: _chosen.isEmpty ? null : _copySheet,
-                icon: const Icon(Icons.print_outlined),
-                label: Text('Copy label sheet ($_totalLabels labels)'),
+                onPressed:
+                    _chosen.isEmpty || _printing ? null : _printLabels,
+                icon: const Icon(Icons.print),
+                label: Text(
+                  _printing
+                      ? 'Preparing print preview...'
+                      : 'Print labels ($_totalLabels labels)',
+                ),
+              ),
+              if (_printing) ...<Widget>[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed:
+                          _chosen.isEmpty || _printing ? null : _sharePdf,
+                      icon: const Icon(Icons.picture_as_pdf_outlined),
+                      label: const Text('Share PDF'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _chosen.isEmpty ? null : _copySheet,
+                      icon: const Icon(Icons.copy_outlined),
+                      label: const Text('Copy label sheet'),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               const Text(
-                'Paste into Excel/Google Sheets or your label printer '
-                'software: product, price, size, branch, Kisaan '
-                'barcode, manufacturer barcode, quantity, label size.',
+                'Print labels opens the browser/system print preview '
+                'with name, price, size, branch and barcode bars. '
+                'Share PDF saves/shares the same labels as a PDF. '
+                'Copy label sheet pastes into Excel/Google Sheets or '
+                'label printer software.',
                 style: TextStyle(color: kMuted),
               ),
             ],
@@ -364,6 +399,82 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
+  }
+
+  List<BarcodeLabelPrintItem> get _printItems => _chosen
+      .map(
+        (product) => BarcodeLabelPrintItem(
+          product: product,
+          quantity: _qty[product.id] ?? 1,
+        ),
+      )
+      .toList();
+
+  Future<void> _printLabels() async {
+    setState(() => _printing = true);
+    try {
+      final printed = await printBarcodeLabels(
+        items: _printItems,
+        branchName: branchById(_branchId).name,
+        size: _size,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            printed
+                ? 'Print preview sent: $_totalLabels labels.'
+                : 'Print cancelled or no printer available. '
+                    'Use Share PDF or Copy label sheet.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Print preview could not open on this device. '
+            'Use Share PDF or Copy label sheet.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _printing = false);
+    }
+  }
+
+  Future<void> _sharePdf() async {
+    setState(() => _printing = true);
+    try {
+      final shared = await shareBarcodeLabelsPdf(
+        items: _printItems,
+        branchName: branchById(_branchId).name,
+        size: _size,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            shared
+                ? 'Barcode labels PDF ready: $_totalLabels labels.'
+                : 'PDF share cancelled.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'PDF could not be shared on this device. '
+            'Use Print labels or Copy label sheet.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _printing = false);
+    }
   }
 
   Future<void> _copySheet() async {

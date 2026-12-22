@@ -135,7 +135,7 @@ Google/Facebook/email sign-in pages, guest/sample mode, Stripe test
 checkout (Customer) and Admin Payments tab. See root README v9
 section for Firebase/Meta/Stripe setup. Secrets never in app/chat.
 
-## Barcode labels (v12, 1.11.0+12)
+## Barcode labels (v12-v13, 1.12.0+13)
 
 Every product gets a Kisaan internal barcode: in-store EAN-13
 (prefix 20, real check digit) derived from the product id, printed
@@ -143,6 +143,12 @@ as "KF <code>", saved to Firestore `internalBarcode`. The
 manufacturer pack barcode stays separate (`manufacturerBarcode`,
 legacy `barcode`). Admin Products/Stock -> Barcode labels:
 generate for all, select all/category, quantities, branch,
-38x25 / 50x30 mm / A4 sheet preview, copy label sheet to print.
+38x25 / 50x30 mm / A4 sheet preview. **Print labels** builds a PDF
+(name, price, size, branch, real EAN-13 bars) and opens the
+browser/system print preview: 38x25 and 50x30 are one label per
+page for a label-printer roll, A4 is a 3-across sheet. **Share PDF**
+is the Mac/Windows fallback; copy label sheet is kept for Excel or
+label-printer software. Dependencies: `pdf`, `printing` (Admin
+only); macOS print entitlement is declared.
 POS and stock scan accept both internal and manufacturer codes
 (UPC-A = EAN-13 with leading zero).
