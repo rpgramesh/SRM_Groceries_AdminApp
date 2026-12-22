@@ -11,30 +11,8 @@ import 'app_theme.dart';
 import 'models.dart';
 import 'product_images.dart';
 
-String categoryEmoji(String category) {
-  switch (category) {
-    case 'Atta & Rice':
-      return '\u{1F33E}';
-    case 'Spices & Masala':
-      return '\u{1F336}\uFE0F';
-    case 'Dairy & Fresh':
-      return '\u{1F95B}';
-    case 'Snacks & Biscuits':
-      return '\u{1F36A}';
-    case 'Frozen':
-      return '\u2744\uFE0F';
-    case 'Fresh Vegetables':
-      return '\u{1F966}';
-    case 'Tea/Coffee & Drinks':
-      return '\u2615';
-    case 'Household':
-      return '\u{1F9F4}';
-    case 'Festival':
-      return '\u{1FA94}';
-    default:
-      return '\u{1F6D2}';
-  }
-}
+String categoryEmoji(String category) =>
+    defaultCategoryEmoji(category);
 
 class ProductThumb extends StatelessWidget {
   const ProductThumb({
@@ -139,8 +117,12 @@ class CategoryImageChip extends StatelessWidget {
     required this.category,
     required this.selected,
     required this.onSelected,
+    this.emoji,
+    this.label,
   });
   final String category;
+  final String? emoji;
+  final String? label;
   final bool selected;
   final ValueChanged<bool> onSelected;
   @override
@@ -148,10 +130,10 @@ class CategoryImageChip extends StatelessWidget {
     return ChoiceChip(
       avatar: CircleAvatar(
         backgroundColor: Colors.white,
-        child: Text(categoryEmoji(category),
+        child: Text(emoji ?? categoryEmoji(category),
             style: const TextStyle(fontSize: 13)),
       ),
-      label: Text(category),
+      label: Text(label ?? category),
       selected: selected,
       onSelected: onSelected,
     );

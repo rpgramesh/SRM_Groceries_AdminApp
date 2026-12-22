@@ -5,6 +5,7 @@ rules_version = '2';
 // Do NOT publish the other restaurant project rules here, and do not reuse that project.
 //
 // Model:
+// - categories: public read (Customer chips), staff write.
 // - products / offers / store_settings: public read (shop window).
 //   Products and offers carry branchIds (cobblebank/delahey); products
 //   carry stockByBranch for per-branch stock and sold-out.
@@ -57,6 +58,11 @@ service cloud.firestore {
       return signedIn()
         && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
         && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'manager';
+    }
+
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create, update, delete: if isStaff();
     }
 
     match /products/{productId} {

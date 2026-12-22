@@ -103,6 +103,20 @@ class _ImportPageState extends State<ImportPage> {
 
   AdminStore get store => widget.store;
 
+  List<DropdownMenuItem<String>> _categoryItems(String current) =>
+      store
+          .categoryNamesForProduct(current)
+          .map(
+            (item) => DropdownMenuItem<String>(
+              value: item,
+              child: Text(
+                '${store.categoryEmojiFor(item)}  $item',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          )
+          .toList();
+
   @override
   void dispose() {
     billText.dispose();
@@ -386,14 +400,7 @@ class _ImportPageState extends State<ImportPage> {
                   child: DropdownButtonFormField<String>(
                     initialValue: row.category,
                     decoration: const InputDecoration(labelText: 'Category'),
-                    items: kCategories
-                        .map(
-                          (item) => DropdownMenuItem<String>(
-                            value: item,
-                            child: Text(item, overflow: TextOverflow.ellipsis),
-                          ),
-                        )
-                        .toList(),
+                    items: _categoryItems(row.category),
                     onChanged: imported
                         ? null
                         : (value) {
@@ -640,7 +647,9 @@ class _ImportPageState extends State<ImportPage> {
         newUnit.clear();
         newSell.clear();
         newCost.clear();
-        newCategory = kCategories.first;
+        newCategory = store.activeCategoryNames.isEmpty
+            ? kCategories.first
+            : store.activeCategoryNames.first;
       }
     });
     if (product == null) {
@@ -913,14 +922,7 @@ class _ImportPageState extends State<ImportPage> {
                   DropdownButtonFormField<String>(
                     initialValue: newCategory,
                     decoration: const InputDecoration(labelText: 'Category'),
-                    items: kCategories
-                        .map(
-                          (item) => DropdownMenuItem<String>(
-                            value: item,
-                            child: Text(item),
-                          ),
-                        )
-                        .toList(),
+                    items: _categoryItems(newCategory),
                     onChanged: (value) {
                       if (value != null) {
                         setState(() => newCategory = value);

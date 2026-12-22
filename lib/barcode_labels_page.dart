@@ -140,7 +140,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
             store.products.where((p) => !p.hasInternalBarcode).length;
         final categories = <String>[
           'All',
-          ...kCategories.where(
+          ...store.allCategoryNames.where(
             (c) => store.products.any((p) => p.category == c),
           ),
         ];
@@ -196,6 +196,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                   for (final category in categories)
                     CategoryImageChip(
                       category: category,
+                      emoji: store.categoryEmojiFor(category),
                       selected: _category == category,
                       onSelected: (_) => _onCategoryChanged(category),
                     ),

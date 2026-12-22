@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'account_avatar.dart';
 import 'app_theme.dart';
 import 'barcode_labels_page.dart';
+import 'categories_page.dart';
 import 'firebase_options.dart';
 import 'import_page.dart';
 import 'models.dart';
@@ -424,20 +425,33 @@ class _AdminShellState extends State<AdminShell> {
 
   Widget _categoryChipsRow(
       String selected, ValueChanged<String> onChanged) {
+    final names = <String>['All', ...store.allCategoryNames];
     return SizedBox(
       height: 42,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: kCategories.length + 1,
+        itemCount: names.length,
         separatorBuilder: (_, __) => const SizedBox(width: 6),
         itemBuilder: (context, index) {
-          final name = index == 0 ? 'All' : kCategories[index - 1];
+          final name = names[index];
+          final category = store.categoryByName(name);
+          final disabled = category != null && !category.isActive;
           return CategoryImageChip(
             category: name,
+            emoji: store.categoryEmojiFor(name),
+            label: disabled ? '$name (off)' : name,
             selected: selected == name,
             onSelected: (_) => onChanged(name),
           );
         },
+      ),
+    );
+  }
+
+  void _openCategories() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CategoriesPage(store: store),
       ),
     );
   }
@@ -797,6 +811,17 @@ class _AdminShellState extends State<AdminShell> {
                       icon: const Icon(Icons.barcode_reader),
                       label: const Text('Barcode labels for all products'),
                     ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _openCategories,
+                      icon: const Icon(Icons.category_outlined),
+                      label: const Text('Manage categories'),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Add a new category here first, then choose it '
+                      'in Add/Edit product. Customer chips update live.',
+                    ),
                     if (store.importingCatalog) ...<Widget>[
                       const SizedBox(height: 10),
                       const LinearProgressIndicator(),
@@ -953,7 +978,10 @@ class _AdminShellState extends State<AdminShell> {
     final costPrice = TextEditingController(
       text: existing?.costPrice?.toStringAsFixed(2) ?? '',
     );
-    var category = existing?.category ?? kCategories.first;
+    var category = existing?.category ??
+        (store.activeCategoryNames.isEmpty
+            ? kCategories.first
+            : store.activeCategoryNames.first);
     var available = existing?.isAvailable ?? true;
     final formKey = GlobalKey<FormState>();
 
@@ -999,11 +1027,13 @@ class _AdminShellState extends State<AdminShell> {
                       DropdownButtonFormField<String>(
                         initialValue: category,
                         decoration: const InputDecoration(labelText: 'Category'),
-                        items: kCategories
+                        items: store
+                            .categoryNamesForProduct(category)
                             .map(
                               (item) => DropdownMenuItem<String>(
                                 value: item,
-                                child: Text('${categoryEmoji(item)}  $item'),
+                                child: Text(
+                                    '${store.categoryEmojiFor(item)}  $item'),
                               ),
                             )
                             .toList(),
@@ -2547,6 +2577,22 @@ class _AdminShellState extends State<AdminShell> {
                 ),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.category_outlined, color: kGreen),
+            title: const Text(
+              'Categories',
+              style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
+            ),
+            subtitle: const Text(
+              'Add, edit or disable product categories. New '
+              'categories appear in Add/Edit product and Customer chips.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openCategories,
           ),
         ),
         const SizedBox(height: 16),

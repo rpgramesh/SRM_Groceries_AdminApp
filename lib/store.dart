@@ -41,6 +41,194 @@ class AdminStore extends ChangeNotifier {
 
   List<Product> products = <Product>[];
   List<Offer> offers = <Offer>[];
+
+  /// Built-in defaults merged with live Firestore `categories`.
+  List<ShopCategory> categories = defaultShopCategories();
+  bool categoriesFromFirestore = false;
+  String? categoriesError;
+
+  List<ShopCategory> get activeCategories =>
+      categories.where((category) => category.isActive).toList();
+
+  List<String> get activeCategoryNames =>
+      activeCategories.map((category) => category.name).toList();
+
+  /// Every category Admin may filter by: active, disabled and any
+  /// product category that has no category document yet.
+  List<String> get allCategoryNames {
+    final names = categories.map((category) => category.name).toList();
+    final known =
+        names.map(normalizeCategoryName).toSet();
+    final unknown = products
+        .map((product) => product.category.trim())
+        .where((name) =>
+            name.isNotEmpty && !known.contains(normalizeCategoryName(name)))
+        .toSet()
+        .toList()
+      ..sort();
+    return <String>[...names, ...unknown];
+  }
+
+  /// Dropdown choices for Add/Edit product: active categories, plus the
+  /// product's current category if it was disabled/unknown so editing
+  /// an existing product never breaks or silently recategorises it.
+  List<String> categoryNamesForProduct(String? current) {
+    final names = activeCategoryNames;
+    final value = (current ?? '').trim();
+    if (value.isNotEmpty &&
+        !names.any((name) =>
+            normalizeCategoryName(name) == normalizeCategoryName(value))) {
+      return <String>[value, ...names];
+    }
+    return names;
+  }
+
+  ShopCategory? categoryByName(String name) {
+    for (final category in categories) {
+      if (normalizeCategoryName(category.name) ==
+          normalizeCategoryName(name)) {
+        return category;
+      }
+    }
+    return null;
+  }
+
+  String categoryEmojiFor(String name) =>
+      categoryByName(name)?.emoji ?? defaultCategoryEmoji(name);
+
+  int productCountForCategory(String name) => products
+      .where((product) =>
+          normalizeCategoryName(product.category) ==
+          normalizeCategoryName(name))
+      .length;
+
+  /// Add/edit/disable a category. Editing a built-in default writes a
+  /// Firestore override document. Renaming updates only the category
+  /// label on products in that category; price/stock/barcodes and all
+  /// other product data stay unchanged. Returns an error or null.
+  Future<String?> saveCategory(
+    ShopCategory category, {
+    String? previousName,
+  }) async {
+    final name = category.name.trim();
+    if (name.isEmpty) return 'Enter a category name.';
+    if (normalizeCategoryName(name) == 'all') {
+      return 'All is reserved for the filter chip.';
+    }
+    final duplicate = categories.any((item) =>
+        item.id != category.id &&
+        normalizeCategoryName(item.name) == normalizeCategoryName(name));
+    if (duplicate) return 'A category with this name already exists.';
+
+    var id = category.id.trim();
+    if (id.isEmpty) id = categorySlug(name);
+    if (previousName == null &&
+        categories.any((item) => item.id == id)) {
+      var suffix = 2;
+      while (categories.any((item) => item.id == '$id-$suffix')) {
+        suffix++;
+      }
+      id = '$id-$suffix';
+    }
+    final saved = category.copyWith(
+      id: id,
+      name: name,
+      emoji: category.emoji.trim().isEmpty ? '🛒' : category.emoji.trim(),
+    );
+    final oldName = (previousName ?? '').trim();
+    final renamed = oldName.isNotEmpty &&
+        normalizeCategoryName(oldName) != normalizeCategoryName(name);
+    final affected = renamed
+        ? products
+            .where((product) =>
+                normalizeCategoryName(product.category) ==
+                normalizeCategoryName(oldName))
+            .toList()
+        : <Product>[];
+
+    final beforeCategories = List<ShopCategory>.from(categories);
+    final beforeProductCategories = <String, String>{
+      for (final product in affected) product.id: product.category,
+    };
+    final index = categories.indexWhere((item) => item.id == saved.id);
+    if (index >= 0) {
+      categories[index] = saved;
+    } else {
+      categories = <ShopCategory>[...categories, saved];
+    }
+    categories.sort(compareShopCategories);
+    for (final product in affected) {
+      product.category = name;
+    }
+    notifyListeners();
+
+    if (!kFirebaseConfigured) return null;
+    try {
+      final db = FirebaseFirestore.instance;
+      // Category first, then product labels in safe batch chunks.
+      await db.collection('categories').doc(saved.id).set(saved.toMap());
+      for (var start = 0; start < affected.length; start += 400) {
+        final batch = db.batch();
+        for (final product in affected.skip(start).take(400)) {
+          batch.set(
+            db.collection('products').doc(product.id),
+            <String, dynamic>{'category': name},
+            SetOptions(merge: true),
+          );
+        }
+        await batch.commit();
+      }
+      categoriesFromFirestore = true;
+      categoriesError = null;
+      notifyListeners();
+      return null;
+    } catch (error) {
+      categories = beforeCategories;
+      for (final product in affected) {
+        product.category = beforeProductCategories[product.id] ?? oldName;
+      }
+      categoriesError = 'Category save failed: $error';
+      lastError = categoriesError;
+      notifyListeners();
+      return 'Category could not save. Publish the updated '
+          'firestore.rules (categories: public read, staff write), '
+          'then try again. $error';
+    }
+  }
+
+  Future<String?> setCategoryActive(
+          ShopCategory category, bool isActive) =>
+      saveCategory(category.copyWith(isActive: isActive),
+          previousName: category.name);
+
+  /// Optional one-time seed so defaults also exist as Firestore docs.
+  /// Merge-only by category id; existing overrides are kept.
+  Future<String?> saveDefaultCategoriesToFirestore() async {
+    if (!kFirebaseConfigured) {
+      return 'Firebase is not configured in this build.';
+    }
+    try {
+      final db = FirebaseFirestore.instance;
+      final existing = await db.collection('categories').get();
+      final existingIds = existing.docs.map((doc) => doc.id).toSet();
+      final batch = db.batch();
+      var added = 0;
+      for (final category in defaultShopCategories()) {
+        if (existingIds.contains(category.id)) continue;
+        batch.set(
+            db.collection('categories').doc(category.id), category.toMap());
+        added++;
+      }
+      if (added > 0) await batch.commit();
+      return added == 0
+          ? 'Default categories already exist in Firestore.'
+          : 'Saved $added default categories to Firestore.';
+    } catch (error) {
+      return 'Could not save default categories. Publish the updated '
+          'firestore.rules first. $error';
+    }
+  }
+
   List<ShopOrder> orders = <ShopOrder>[];
 
   /// POS terminal sales (v6), newest first. Firestore pos_sales
@@ -1976,6 +2164,21 @@ class AdminStore extends ChangeNotifier {
           catalogLoading = false;
           catalogError = 'Products could not load from Firestore: $error';
           lastError = catalogError;
+          notifyListeners();
+        }),
+      );
+      _subs.add(
+        db.collection('categories').snapshots().listen((snapshot) {
+          categories = mergeShopCategories(
+            snapshot.docs
+                .map((doc) => ShopCategory.fromMap(doc.id, doc.data()))
+                .toList(),
+          );
+          categoriesFromFirestore = true;
+          categoriesError = null;
+          notifyListeners();
+        }, onError: (Object error) {
+          categoriesError = 'Categories load failed: $error';
           notifyListeners();
         }),
       );

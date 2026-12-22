@@ -1027,12 +1027,13 @@ class _PosPageState extends State<PosPage> {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
-            children: <String>['All', ...kCategories]
+            children: <String>['All', ...store.allCategoryNames]
                 .map(
                   (item) => Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: CategoryImageChip(
                       category: item,
+                      emoji: store.categoryEmojiFor(item),
                       selected: category == item,
                       onSelected: (_) => setState(() => category = item),
                     ),

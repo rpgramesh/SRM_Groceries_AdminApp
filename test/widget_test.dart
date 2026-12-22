@@ -137,4 +137,27 @@ void main() {
     expect(posProviderTotals(<PosSale>[sale])['zeller'], 20);
     expect(posProviderTotals(<PosSale>[sale])['cash'], 10);
   });
+  test('categories merge defaults with live overrides', () {
+    final merged = mergeShopCategories(<ShopCategory>[
+      const ShopCategory(
+        id: 'frozen',
+        name: 'Frozen',
+        emoji: '🧊',
+        sortOrder: 5,
+        isActive: false,
+      ),
+      const ShopCategory(
+        id: 'fresh-fruit',
+        name: 'Fresh Fruit',
+        emoji: '🍎',
+        sortOrder: 15,
+      ),
+    ]);
+    expect(merged.first.name, 'Frozen');
+    expect(merged.first.isActive, isFalse);
+    expect(merged.where((c) => c.name == 'Frozen').length, 1);
+    expect(merged[2].name, 'Fresh Fruit');
+    expect(categorySlug('Tea/Coffee & Drinks'), 'tea-coffee-and-drinks');
+  });
+
 }

@@ -2,7 +2,8 @@
 // This file is identical in the Customer and Admin apps. Both apps read and
 // write the same Firestore collections: products, orders, offers,
 // store_settings (one document per branch: cobblebank, delahey),
-// stock_movements (staff-only stock history), loyalty_accounts,
+// categories (Admin-managed), stock_movements (staff-only),
+// loyalty_accounts,
 // loyalty_transactions, loyalty_settings/main and staff
 // (document id = Firebase UID).
 //
@@ -20,6 +21,151 @@ const List<String> kCategories = <String>[
   'Household',
   'Festival',
 ];
+
+
+/// Product category managed in Admin (Products/Settings > Categories).
+/// Firestore collection: categories/{id}. Built-in defaults below are
+/// always available; a Firestore document with the same id/name overrides
+/// its emoji, sort order or active state. Disabling hides the Customer
+/// chip only - existing products are not deleted or changed.
+class ShopCategory {
+  const ShopCategory({
+    required this.id,
+    required this.name,
+    this.emoji = '🛒',
+    this.sortOrder = 999,
+    this.isActive = true,
+    this.isDefault = false,
+  });
+
+  final String id;
+  final String name;
+  final String emoji;
+  final int sortOrder;
+  final bool isActive;
+  final bool isDefault;
+
+  ShopCategory copyWith({
+    String? id,
+    String? name,
+    String? emoji,
+    int? sortOrder,
+    bool? isActive,
+    bool? isDefault,
+  }) =>
+      ShopCategory(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        emoji: emoji ?? this.emoji,
+        sortOrder: sortOrder ?? this.sortOrder,
+        isActive: isActive ?? this.isActive,
+        isDefault: isDefault ?? this.isDefault,
+      );
+
+  factory ShopCategory.fromMap(String id, Map<String, dynamic> map) {
+    final name = (map['name'] ?? '').toString().trim();
+    final emoji = (map['emoji'] ?? map['icon'] ?? '').toString().trim();
+    final rawSort = map['sortOrder'] ?? map['sort'];
+    return ShopCategory(
+      id: id,
+      name: name.isEmpty ? id : name,
+      emoji: emoji.isEmpty ? defaultCategoryEmoji(name) : emoji,
+      sortOrder: rawSort is num
+          ? rawSort.toInt()
+          : int.tryParse('${rawSort ?? ''}') ?? 999,
+      isActive: map['isActive'] != false && map['active'] != false,
+    );
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'name': name,
+        'emoji': emoji,
+        'sortOrder': sortOrder,
+        'isActive': isActive,
+        'updatedAt': DateTime.now().toIso8601String(),
+      };
+}
+
+String categorySlug(String name) {
+  final slug = name
+      .trim()
+      .toLowerCase()
+      .replaceAll('&', ' and ')
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  return slug.isEmpty ? 'category' : slug;
+}
+
+String normalizeCategoryName(String name) =>
+    name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+String defaultCategoryEmoji(String category) {
+  switch (category) {
+    case 'Atta & Rice':
+      return '🌾';
+    case 'Spices & Masala':
+      return '🌶️';
+    case 'Dairy & Fresh':
+      return '🥛';
+    case 'Snacks & Biscuits':
+      return '🍪';
+    case 'Frozen':
+      return '❄️';
+    case 'Fresh Vegetables':
+      return '🥦';
+    case 'Tea/Coffee & Drinks':
+      return '☕';
+    case 'Household':
+      return '🧴';
+    case 'Festival':
+      return '🪔';
+    default:
+      return '🛒';
+  }
+}
+
+List<ShopCategory> defaultShopCategories() => <ShopCategory>[
+      for (var i = 0; i < kCategories.length; i++)
+        ShopCategory(
+          id: categorySlug(kCategories[i]),
+          name: kCategories[i],
+          emoji: defaultCategoryEmoji(kCategories[i]),
+          sortOrder: (i + 1) * 10,
+          isDefault: true,
+        ),
+    ];
+
+int compareShopCategories(ShopCategory a, ShopCategory b) {
+  final bySort = a.sortOrder.compareTo(b.sortOrder);
+  return bySort != 0
+      ? bySort
+      : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+}
+
+/// Defaults + live Firestore categories. Live wins by id first, then by
+/// normalised name, so editing a default creates one override document
+/// instead of a duplicate chip.
+List<ShopCategory> mergeShopCategories(List<ShopCategory> live) {
+  final merged = defaultShopCategories();
+  for (final category in live) {
+    if (category.name.trim().isEmpty) continue;
+    var index = merged.indexWhere((item) => item.id == category.id);
+    if (index < 0) {
+      index = merged.indexWhere(
+        (item) =>
+            normalizeCategoryName(item.name) ==
+            normalizeCategoryName(category.name),
+      );
+    }
+    if (index >= 0) {
+      merged[index] = category.copyWith(isDefault: merged[index].isDefault);
+    } else {
+      merged.add(category);
+    }
+  }
+  merged.sort(compareShopCategories);
+  return merged;
+}
 
 const String kStoreName = 'Kisaan Foods';
 const String kTagline = 'Indian, Pakistani, Fiji and Sri Lankan products';
