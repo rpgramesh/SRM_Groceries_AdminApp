@@ -51,23 +51,16 @@ class AdminStore extends ChangeNotifier {
       categories.where((category) => category.isActive).toList();
 
   List<String> get activeCategoryNames =>
-      activeCategories.map((category) => category.name).toList();
+      categoryNamesFromCategoriesAndProducts(categories, products);
 
   /// Every category Admin may filter by: active, disabled and any
   /// product category that has no category document yet.
-  List<String> get allCategoryNames {
-    final names = categories.map((category) => category.name).toList();
-    final known =
-        names.map(normalizeCategoryName).toSet();
-    final unknown = products
-        .map((product) => product.category.trim())
-        .where((name) =>
-            name.isNotEmpty && !known.contains(normalizeCategoryName(name)))
-        .toSet()
-        .toList()
-      ..sort();
-    return <String>[...names, ...unknown];
-  }
+  List<String> get allCategoryNames =>
+      categoryNamesFromCategoriesAndProducts(
+        categories,
+        products,
+        includeDisabled: true,
+      );
 
   /// Dropdown choices for Add/Edit product: active categories, plus the
   /// product's current category if it was disabled/unknown so editing

@@ -160,4 +160,22 @@ void main() {
     expect(categorySlug('Tea/Coffee & Drinks'), 'tea-coffee-and-drinks');
   });
 
+
+  test('live product category shows without category document', () {
+    final names = categoryNamesFromCategoriesAndProducts(
+      defaultShopCategories(),
+      <Product>[
+        Product(
+          id: 'plate',
+          name: 'Plate',
+          category: 'Vessels',
+          unit: '1',
+          price: 10,
+        ),
+      ],
+      branchId: 'cobblebank',
+    );
+    expect(names, contains('Vessels'));
+    expect(defaultCategoryEmoji('Vessels'), '🍽️');
+  });
 }

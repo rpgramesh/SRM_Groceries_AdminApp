@@ -426,25 +426,21 @@ class _AdminShellState extends State<AdminShell> {
   Widget _categoryChipsRow(
       String selected, ValueChanged<String> onChanged) {
     final names = <String>['All', ...store.allCategoryNames];
-    return SizedBox(
-      height: 42,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: names.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 6),
-        itemBuilder: (context, index) {
-          final name = names[index];
-          final category = store.categoryByName(name);
-          final disabled = category != null && !category.isActive;
-          return CategoryImageChip(
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: <Widget>[
+        for (final name in names)
+          CategoryImageChip(
             category: name,
             emoji: store.categoryEmojiFor(name),
-            label: disabled ? '$name (off)' : name,
+            label: (store.categoryByName(name)?.isActive == false)
+                ? '$name (off)'
+                : name,
             selected: selected == name,
             onSelected: (_) => onChanged(name),
-          );
-        },
-      ),
+          ),
+      ],
     );
   }
 

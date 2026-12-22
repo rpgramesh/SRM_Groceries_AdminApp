@@ -120,6 +120,14 @@ String defaultCategoryEmoji(String category) {
     case 'Festival':
       return '🪔';
     default:
+      final value = category.trim().toLowerCase();
+      if (value.contains('vessel') ||
+          value.contains('plate') ||
+          value.contains('kitchen') ||
+          value.contains('cookware')) {
+        return '🍽️';
+      }
+      if (value.contains('fruit')) return '🍎';
       return '🛒';
   }
 }
@@ -165,6 +173,40 @@ List<ShopCategory> mergeShopCategories(List<ShopCategory> live) {
   }
   merged.sort(compareShopCategories);
   return merged;
+}
+
+/// Category names for chips/dropdowns: known active categories plus any
+/// category used by a live available product. This keeps a newly created
+/// category (for example Vessels on a Plate product) visible even when its
+/// categories document has not loaded yet or rules temporarily block that
+/// collection. A known disabled category stays hidden unless
+/// [includeDisabled] is true (Admin filters).
+List<String> categoryNamesFromCategoriesAndProducts(
+  List<ShopCategory> categories,
+  List<Product> products, {
+  String? branchId,
+  bool includeDisabled = false,
+}) {
+  final names = categories
+      .where((category) => includeDisabled || category.isActive)
+      .map((category) => category.name.trim())
+      .where((name) => name.isNotEmpty)
+      .toList();
+  final known = categories
+      .map((category) => normalizeCategoryName(category.name))
+      .toSet();
+  final seenUnknown = <String>{};
+  final unknown = <String>[];
+  for (final product in products) {
+    if (!product.isAvailable) continue;
+    if (branchId != null && !product.availableAt(branchId)) continue;
+    final name = product.category.trim();
+    final normalized = normalizeCategoryName(name);
+    if (name.isEmpty || known.contains(normalized)) continue;
+    if (seenUnknown.add(normalized)) unknown.add(name);
+  }
+  unknown.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return <String>[...names, ...unknown];
 }
 
 const String kStoreName = 'Kisaan Foods';
