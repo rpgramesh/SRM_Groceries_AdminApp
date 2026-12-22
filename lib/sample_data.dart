@@ -294,6 +294,12 @@ List<Offer> sampleOffers() {
       detail:
           'Extracted store offer: fresh vegetables and daily essentials '
           'at Cobblebank and Delahey. Sample prices in app.',
+      productIds: const <String>['ext-tomatoes', 'ext-peppers', 'ext-bananas'],
+      productNames: const <String>[
+        'Fresh Tomatoes',
+        'Peppers',
+        'Bananas',
+      ],
       isSample: true,
     ),
     Offer(

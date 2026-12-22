@@ -329,4 +329,42 @@ void main() {
     expect(roundTrip.startsAt, isNotNull);
     expect(roundTrip.endsAt, isNotNull);
   });
+
+  test('offer selected products image and price round trip', () {
+    final product = Product(
+      id: 'p1',
+      name: 'Fresh Tomatoes',
+      category: 'Fresh Vegetables',
+      unit: '500 g',
+      price: 4,
+      imageAsset: 'assets/images/products/tomato.png',
+    );
+    final offer = Offer(
+      id: 'deepavali',
+      title: 'Deepavali Offer',
+      detail: 'Selected product offer',
+      productIds: const <String>['p1'],
+      productNames: const <String>['Fresh Tomatoes'],
+      imageUrl: 'https://example.com/offer.jpg',
+      imageAsset: 'assets/images/products/tomato.png',
+      offerPrice: 2.99,
+    );
+    final roundTrip = Offer.fromMap('deepavali', offer.toMap());
+    expect(roundTrip.productIds, <String>['p1']);
+    expect(roundTrip.productNames, <String>['Fresh Tomatoes']);
+    expect(roundTrip.imageUrl, 'https://example.com/offer.jpg');
+    expect(roundTrip.imageAsset, 'assets/images/products/tomato.png');
+    expect(roundTrip.priceForProduct(product), 2.99);
+    expect(roundTrip.priceLabel, 'A\$2.99');
+
+    final percentOffer = Offer(
+      id: 'percent',
+      title: 'Percent',
+      detail: '',
+      productIds: const <String>['p1'],
+      discountPercent: 25,
+    );
+    expect(percentOffer.priceForProduct(product), 3);
+    expect(percentOffer.priceLabel, '25% off');
+  });
 }

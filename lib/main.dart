@@ -993,6 +993,20 @@ class _AdminShellState extends State<AdminShell> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
+            final selectedProducts = store.products
+                .where((product) => selectedProductIds.contains(product.id))
+                .toList();
+            final firstSelectedProduct =
+                selectedProducts.isEmpty ? null : selectedProducts.first;
+            final query = productQuery.trim().toLowerCase();
+            final filteredProducts = store.products.where((product) {
+              if (query.isEmpty) return true;
+              return product.name.toLowerCase().contains(query) ||
+                  product.category.toLowerCase().contains(query) ||
+                  (product.barcode ?? '').contains(query) ||
+                  (product.internalBarcode ?? '').contains(query);
+            }).toList();
+            final customUrl = customImageUrl.text.trim();
             return Padding(
               padding: EdgeInsets.only(
                 left: 20,
@@ -1769,15 +1783,30 @@ class _AdminShellState extends State<AdminShell> {
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
                 final offer = store.offers[index];
+                final offerProducts = store.products
+                    .where((product) => offer.productIds.contains(product.id))
+                    .toList();
+                final firstOfferProduct =
+                    offerProducts.isEmpty ? null : offerProducts.first;
                 return Card(
                   child: ListTile(
-                    leading: const Icon(Icons.local_offer, color: kGold),
+                    leading: ProductThumb(
+                      product: firstOfferProduct,
+                      imageUrl: offer.imageUrl,
+                      imageAsset: offer.imageAsset,
+                      name: firstOfferProduct?.name ?? offer.title,
+                      category: firstOfferProduct?.category,
+                      size: 48,
+                    ),
                     title: Text(
                       offer.title,
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                     subtitle: Text(
-                      '${offer.detail}\n${branchNamesLabel(offer.branchIds)}'
+                      '${offer.detail}'
+                      '${offer.productNames.isEmpty ? '' : '\nProducts: ${offer.productNames.join(', ')}'}'
+                      '${offer.priceLabel.isEmpty ? '' : '\nOffer price: ${offer.priceLabel}'}'
+                      '\n${branchNamesLabel(offer.branchIds)}'
                       ' - ${offer.scheduleStatusLabel}'
                       ' - ${offer.windowLabel}'
                       '${offer.isSample ? ' - Extracted/sample' : ''}',
@@ -1821,6 +1850,14 @@ class _AdminShellState extends State<AdminShell> {
     final isNew = existing == null;
     final title = TextEditingController(text: existing?.title ?? '');
     final detail = TextEditingController(text: existing?.detail ?? '');
+    final customImageUrl =
+        TextEditingController(text: existing?.imageUrl ?? '');
+    final offerPrice = TextEditingController(
+        text: existing?.offerPrice?.toStringAsFixed(2) ?? '');
+    final discountPercent = TextEditingController(
+        text: existing?.discountPercent?.toStringAsFixed(0) ?? '');
+    final selectedProductIds = <String>{...?existing?.productIds};
+    var productQuery = '';
     var active = existing?.isActive ?? true;
     var atCobblebank = existing?.branchIds.contains('cobblebank') ?? true;
     var atDelahey = existing?.branchIds.contains('delahey') ?? true;
@@ -1842,9 +1879,14 @@ class _AdminShellState extends State<AdminShell> {
                 top: 20,
                 bottom: MediaQuery.of(context).viewInsets.bottom + 20,
               ),
-              child: Form(
-                key: formKey,
-                child: Column(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.92,
+                ),
+                child: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
@@ -1871,6 +1913,222 @@ class _AdminShellState extends State<AdminShell> {
                       maxLines: 3,
                       decoration: const InputDecoration(labelText: 'Offer detail'),
                     ),
+
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Offer products',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w900, color: kGreen),
+                    ),
+                    const Text(
+                      'Select product(s). Customer sees the product image '
+                      'on the offer and can open or add the product.',
+                      style: TextStyle(color: kMuted, fontSize: 12),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        ProductThumb(
+                          product: firstSelectedProduct,
+                          imageUrl: customUrl.isEmpty ? null : customUrl,
+                          imageAsset: firstSelectedProduct?.imageAsset ??
+                              existing?.imageAsset,
+                          name: firstSelectedProduct?.name ?? title.text,
+                          category: firstSelectedProduct?.category,
+                          size: 72,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                firstSelectedProduct == null
+                                    ? 'No product selected yet'
+                                    : firstSelectedProduct.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    color: kGreen),
+                              ),
+                              Text(
+                                customUrl.isNotEmpty
+                                    ? 'Custom offer image preview'
+                                    : firstSelectedProduct == null
+                                        ? 'Kisaan logo will show until a '
+                                            'product or image is selected.'
+                                        : 'Relevant product image preview. '
+                                            'Logo only if no image exists.',
+                                style: const TextStyle(
+                                    color: kMuted, fontSize: 12),
+                              ),
+                              if (selectedProducts.length > 1)
+                                Text(
+                                  '+${selectedProducts.length - 1} more '
+                                  'selected product(s)',
+                                  style: const TextStyle(
+                                      color: kMuted, fontSize: 12),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: customImageUrl,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(
+                        labelText: 'Custom offer image URL (optional)',
+                        hintText: 'Leave blank to use selected product image',
+                      ),
+                      onChanged: (_) => setSheetState(() {}),
+                      validator: (value) {
+                        final text = value?.trim() ?? '';
+                        if (text.isEmpty) return null;
+                        return text.startsWith('http://') ||
+                                text.startsWith('https://')
+                            ? null
+                            : 'Enter a valid http/https image URL';
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: TextFormField(
+                            controller: offerPrice,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Offer price A\$ (optional)',
+                              helperText: 'Each selected product',
+                            ),
+                            validator: (value) {
+                              final text = value?.trim() ?? '';
+                              if (text.isEmpty) return null;
+                              final parsed = double.tryParse(text);
+                              return parsed == null || parsed < 0
+                                  ? 'Enter a valid price'
+                                  : null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextFormField(
+                            controller: discountPercent,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Discount % (optional)',
+                              helperText: 'Used if no offer price',
+                            ),
+                            validator: (value) {
+                              final text = value?.trim() ?? '';
+                              if (text.isEmpty) return null;
+                              final parsed = double.tryParse(text);
+                              return parsed == null ||
+                                      parsed < 0 ||
+                                      parsed > 100
+                                  ? 'Enter 0 to 100'
+                                  : null;
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      decoration: const InputDecoration(
+                        labelText: 'Search product, category or barcode',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (value) =>
+                          setSheetState(() => productQuery = value),
+                    ),
+                    if (selectedProducts.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: <Widget>[
+                          for (final product in selectedProducts)
+                            InputChip(
+                              avatar: ProductThumb(product: product, size: 28),
+                              label: Text(product.name),
+                              onDeleted: () => setSheetState(
+                                  () => selectedProductIds.remove(product.id)),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Container(
+                      height: 240,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFE3D5B8)),
+                      ),
+                      child: store.products.isEmpty
+                          ? const Center(
+                              child: Text('No products loaded yet.'),
+                            )
+                          : filteredProducts.isEmpty
+                              ? const Center(
+                                  child: Text('No products match search.'),
+                                )
+                              : ListView.builder(
+                                  itemCount: filteredProducts.length > 40
+                                      ? 40
+                                      : filteredProducts.length,
+                                  itemBuilder: (context, index) {
+                                    final product = filteredProducts[index];
+                                    return CheckboxListTile(
+                                      dense: true,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 8),
+                                      secondary:
+                                          ProductThumb(product: product, size: 40),
+                                      title: Text(
+                                        product.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                      subtitle: Text(
+                                        '${product.category} - ${product.unit} - '
+                                        '${money(product.price)} - '
+                                        'Cobblebank ${product.stockAt('cobblebank')} / '
+                                        'Delahey ${product.stockAt('delahey')}',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      value:
+                                          selectedProductIds.contains(product.id),
+                                      activeColor: kGreen,
+                                      onChanged: (value) => setSheetState(() {
+                                        if (value == true) {
+                                          selectedProductIds.add(product.id);
+                                        } else {
+                                          selectedProductIds.remove(product.id);
+                                        }
+                                      }),
+                                    );
+                                  },
+                                ),
+                    ),
+                    if (filteredProducts.length > 40)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text(
+                          'Showing first 40 products. Search to narrow.',
+                          style: TextStyle(color: kMuted, fontSize: 12),
+                        ),
+                      ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Offer active'),
@@ -2011,7 +2269,9 @@ class _AdminShellState extends State<AdminShell> {
                         child: Text(isNew ? 'Add offer' : 'Save offer'),
                       ),
                     ),
-                  ],
+                    ],
+                    ),
+                  ),
                 ),
               ),
             );
@@ -2021,6 +2281,12 @@ class _AdminShellState extends State<AdminShell> {
     );
 
     if (saved != true) return;
+    final selectedProducts = store.products
+        .where((product) => selectedProductIds.contains(product.id))
+        .toList();
+    final firstSelectedProduct =
+        selectedProducts.isEmpty ? null : selectedProducts.first;
+    final customUrl = customImageUrl.text.trim();
     final offer = Offer(
       id: existing?.id ?? 'offer-${DateTime.now().millisecondsSinceEpoch}',
       title: title.text.trim(),
@@ -2033,6 +2299,26 @@ class _AdminShellState extends State<AdminShell> {
       isSample: existing?.isSample ?? false,
       startsAt: startsAt,
       endsAt: endsAt,
+      productIds: <String>[
+        ...selectedProducts.map((product) => product.id),
+        // Keep ids whose product was removed, so editing an old offer
+        // does not silently lose its saved selection.
+        ...selectedProductIds.where(
+            (id) => !selectedProducts.any((product) => product.id == id)),
+      ],
+      productNames: <String>[
+        ...selectedProducts.map((product) => product.name),
+        if (existing != null)
+          ...existing.productNames.where((name) =>
+              !selectedProducts.any((product) => product.name == name) &&
+              selectedProductIds.length > selectedProducts.length),
+      ],
+      imageUrl: customUrl.isNotEmpty
+          ? customUrl
+          : firstSelectedProduct?.imageUrl,
+      imageAsset: firstSelectedProduct?.imageAsset,
+      offerPrice: double.tryParse(offerPrice.text.trim()),
+      discountPercent: double.tryParse(discountPercent.text.trim()),
     );
     await store.saveOffer(offer, isNew: isNew);
   }

@@ -902,7 +902,15 @@ class Offer {
     this.isSample = false,
     this.startsAt,
     this.endsAt,
-  }) : branchIds = branchIds ?? List<String>.from(kAllBranchIds);
+    List<String>? productIds,
+    List<String>? productNames,
+    this.imageUrl,
+    this.imageAsset,
+    this.offerPrice,
+    this.discountPercent,
+  })  : branchIds = branchIds ?? List<String>.from(kAllBranchIds),
+        productIds = productIds ?? <String>[],
+        productNames = productNames ?? <String>[];
 
   final String id;
   String title;
@@ -917,6 +925,52 @@ class Offer {
   /// [endsAt] is inclusive: the offer runs through that day.
   DateTime? startsAt;
   DateTime? endsAt;
+
+  /// Products selected by Admin for this offer. Customer sees the
+  /// relevant product image and can open/add these products from the
+  /// offer card. Names are a snapshot for display if a product is later
+  /// removed; productIds remain the source of truth.
+  List<String> productIds;
+  List<String> productNames;
+
+  /// Optional custom offer image URL. When empty, Customer/Admin use
+  /// the first selected product image (real photo, then relevant
+  /// bundled illustration), and the Kisaan logo only as last fallback.
+  String? imageUrl;
+  String? imageAsset;
+
+  /// Optional price for each selected product, or percentage discount.
+  /// If both are set, offerPrice wins. Customer cart uses the lower
+  /// effective price while the offer is live at the selected branch.
+  double? offerPrice;
+  double? discountPercent;
+
+  bool get hasProducts => productIds.isNotEmpty;
+
+  String get priceLabel {
+    if (offerPrice != null) return money(offerPrice!);
+    if (discountPercent != null && discountPercent! > 0) {
+      final value = discountPercent!;
+      final text = value == value.roundToDouble()
+          ? value.toStringAsFixed(0)
+          : value.toStringAsFixed(1);
+      return '$text% off';
+    }
+    return '';
+  }
+
+  double? priceForProduct(Product product) {
+    if (!productIds.contains(product.id)) return null;
+    if (offerPrice != null) {
+      if (offerPrice! < 0) return null;
+      return offerPrice! > product.price ? product.price : offerPrice;
+    }
+    if (discountPercent != null && discountPercent! > 0) {
+      final percent = discountPercent! > 100 ? 100.0 : discountPercent!;
+      return product.price * (1 - percent / 100);
+    }
+    return null;
+  }
 
   bool get inWindow {
     final now = DateTime.now();
@@ -960,6 +1014,12 @@ class Offer {
         'isSample': isSample,
         'startsAt': startsAt?.toUtc().toIso8601String(),
         'endsAt': endsAt?.toUtc().toIso8601String(),
+        'productIds': productIds,
+        'productNames': productNames,
+        'imageUrl': imageUrl,
+        'imageAsset': imageAsset,
+        'offerPrice': offerPrice,
+        'discountPercent': discountPercent,
       };
 
   factory Offer.fromMap(String id, Map<String, dynamic> map) {
@@ -974,6 +1034,16 @@ class Offer {
       return null;
     }
 
+    List<String> stringList(Object? raw) => raw is List
+        ? raw
+            .map((item) => item.toString().trim())
+            .where((item) => item.isNotEmpty)
+            .toList()
+        : <String>[];
+    double? numberValue(Object? raw) =>
+        raw is num ? raw.toDouble() : double.tryParse('${raw ?? ''}');
+    final rawImageUrl = map['imageUrl']?.toString().trim();
+    final rawImageAsset = map['imageAsset']?.toString().trim();
     return Offer(
       id: id,
       title: (map['title'] ?? 'Offer').toString(),
@@ -983,6 +1053,13 @@ class Offer {
       isSample: map['isSample'] == true,
       startsAt: parseDate(map['startsAt']),
       endsAt: parseDate(map['endsAt']),
+      productIds: stringList(map['productIds']),
+      productNames: stringList(map['productNames']),
+      imageUrl: rawImageUrl == null || rawImageUrl.isEmpty ? null : rawImageUrl,
+      imageAsset:
+          rawImageAsset == null || rawImageAsset.isEmpty ? null : rawImageAsset,
+      offerPrice: numberValue(map['offerPrice']),
+      discountPercent: numberValue(map['discountPercent']),
     );
   }
 }
