@@ -70,13 +70,47 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   int get _totalLabels =>
       _chosen.fold(0, (sum, p) => sum + (_qty[p.id] ?? 1));
 
+  /// A category chip or search narrows the preview/print scope to the
+  /// visible products, so switching category refreshes the preview
+  /// instead of still showing the previous category selection.
+  /// The global selection is kept and counted separately.
+  bool get _filterActive => _category != 'All' || _search.trim().isNotEmpty;
+
+  String get _scopeName {
+    if (_search.trim().isNotEmpty) return 'Search: ${_search.trim()}';
+    return _category == 'All' ? 'All categories' : _category;
+  }
+
+  List<Product> get _visibleChosen =>
+      _visible.where((p) => _selected.contains(p.id)).toList();
+
+  /// Products the preview, Print selected, Share PDF and Copy use.
+  List<Product> get _scopeChosen => _filterActive ? _visibleChosen : _chosen;
+
+  int get _scopeLabels =>
+      _scopeChosen.fold(0, (sum, p) => sum + (_qty[p.id] ?? 1));
+
+  void _onCategoryChanged(String category) {
+    setState(() {
+      _category = category;
+      // Refresh the preview for the new category: if nothing in it is
+      // ticked yet, tick the whole visible category so its labels show
+      // straight away. Selections in other categories are preserved.
+      final visible = _visible;
+      if (visible.isNotEmpty &&
+          !visible.any((p) => _selected.contains(p.id))) {
+        _selected.addAll(visible.map((p) => p.id));
+      }
+    });
+  }
+
   static const int _previewLimit = 20;
 
   /// Every selected label, quantities included, capped for display.
   /// Printing/copying still include all selected labels.
   List<Product> get _previewLabels {
     final labels = <Product>[];
-    for (final product in _chosen) {
+    for (final product in _scopeChosen) {
       for (var i = 0; i < (_qty[product.id] ?? 1); i++) {
         if (labels.length >= _previewLimit) return labels;
         labels.add(product);
@@ -163,7 +197,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                     CategoryImageChip(
                       category: category,
                       selected: _category == category,
-                      onSelected: (_) => setState(() => _category = category),
+                      onSelected: (_) => _onCategoryChanged(category),
                     ),
                 ],
               ),
@@ -184,9 +218,19 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                     child: const Text('Clear'),
                   ),
                   const Spacer(),
-                  Text(
-                    '${_chosen.length} selected - $_totalLabels labels',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  Flexible(
+                    child: Text(
+                      _filterActive
+                          ? '$_scopeName: ${_visibleChosen.length} of '
+                              '${_visible.length} selected - '
+                              '$_scopeLabels labels\n'
+                              'All categories: ${_chosen.length} selected - '
+                              '$_totalLabels labels'
+                          : '${_chosen.length} selected - '
+                              '$_totalLabels labels',
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ],
               ),
@@ -241,14 +285,17 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                 children: <Widget>[
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: _chosen.isEmpty || _printing
+                      onPressed: _scopeChosen.isEmpty || _printing
                           ? null
                           : () => _printLabels(),
                       icon: const Icon(Icons.print),
                       label: Text(
                         _printing
                             ? 'Preparing...'
-                            : 'Print selected ($_totalLabels)',
+                            : _filterActive
+                                ? 'Print $_scopeName selected '
+                                    '($_scopeLabels)'
+                                : 'Print selected ($_totalLabels)',
                       ),
                     ),
                   ),
@@ -265,17 +312,24 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Print one product with its printer icon, tick multiple '
-                'products for Print selected, or Print all for every product.',
-                style: TextStyle(color: kMuted),
+              Text(
+                _filterActive
+                    ? 'Preview and Print selected show $_scopeName only. '
+                        'Selections in other categories are kept '
+                        '(${_chosen.length} selected in all categories); '
+                        'tap All to preview/print them together.'
+                    : 'Print one product with its printer icon, tick multiple '
+                        'products for Print selected, or Print all for '
+                        'every product.',
+                style: const TextStyle(color: kMuted),
               ),
               const SizedBox(height: 14),
               Text(
-                _chosen.isEmpty
-                    ? 'Label preview'
-                    : 'Label preview (${_previewLabels.length} of '
-                        '$_totalLabels labels)',
+                _scopeChosen.isEmpty
+                    ? 'Label preview - $_scopeName'
+                    : 'Label preview - $_scopeName '
+                        '(${_previewLabels.length} of '
+                        '$_scopeLabels labels)',
                 style: const TextStyle(
                   fontWeight: FontWeight.w900,
                   color: kGreen,
@@ -284,21 +338,23 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                _chosen.isEmpty
-                    ? 'Tick products below to preview their labels here.'
-                    : 'Showing ${_previewLabels.length} of $_totalLabels '
-                        'selected labels from ${_chosen.length} '
-                        '${_chosen.length == 1 ? 'product' : 'products'} '
+                _scopeChosen.isEmpty
+                    ? 'No $_scopeName products ticked yet. '
+                        'Tap Select all (${_visible.length}) or tick '
+                        'products below to preview their labels here.'
+                    : 'Showing ${_previewLabels.length} of $_scopeLabels '
+                        '$_scopeName labels from ${_scopeChosen.length} '
+                        '${_scopeChosen.length == 1 ? 'product' : 'products'} '
                         '(quantities included). '
                         '${_size == 'a4' ? 'A4 sheet prints 3 across.' : 'Preview at $_size mm proportions.'}',
                 style: const TextStyle(color: kMuted),
               ),
               const SizedBox(height: 10),
-              if (_chosen.isEmpty)
-                const Card(
+              if (_scopeChosen.isEmpty)
+                Card(
                   child: ListTile(
-                    leading: Icon(Icons.label_outline),
-                    title: Text('Select products to preview labels'),
+                    leading: const Icon(Icons.label_outline),
+                    title: Text('Select $_scopeName products to preview'),
                   ),
                 )
               else
@@ -309,13 +365,14 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                     for (final product in _previewLabels) _label(product),
                   ],
                 ),
-              if (_totalLabels > _previewLabels.length)
+              if (_scopeLabels > _previewLabels.length)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    '+${_totalLabels - _previewLabels.length} more labels '
-                    'not shown in preview; Print selected, Share PDF and '
-                    'Copy label sheet include all $_totalLabels labels.',
+                    '+${_scopeLabels - _previewLabels.length} more '
+                    '$_scopeName labels not shown in preview; '
+                    'Print selected, Share PDF and Copy label sheet '
+                    'include all $_scopeLabels labels.',
                     style: const TextStyle(
                       color: kMuted,
                       fontWeight: FontWeight.w700,
@@ -323,8 +380,8 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                   ),
                 ),
               const SizedBox(height: 18),
-              const Text(
-                'Products',
+              Text(
+                'Products - $_scopeName (${_visible.length})',
                 style: TextStyle(
                   fontWeight: FontWeight.w900,
                   color: kGreen,
@@ -336,12 +393,15 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed:
-                    _chosen.isEmpty || _printing ? null : _printLabels,
+                    _scopeChosen.isEmpty || _printing ? null : _printLabels,
                 icon: const Icon(Icons.print),
                 label: Text(
                   _printing
                       ? 'Preparing print preview...'
-                      : 'Print selected ($_totalLabels labels)',
+                      : _filterActive
+                          ? 'Print $_scopeName selected '
+                              '($_scopeLabels labels)'
+                          : 'Print selected ($_totalLabels labels)',
                 ),
               ),
               if (_printing) ...<Widget>[
@@ -354,7 +414,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed:
-                          _chosen.isEmpty || _printing ? null : _sharePdf,
+                          _scopeChosen.isEmpty || _printing ? null : _sharePdf,
                       icon: const Icon(Icons.picture_as_pdf_outlined),
                       label: const Text('Share PDF'),
                     ),
@@ -362,7 +422,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: _chosen.isEmpty ? null : _copySheet,
+                      onPressed: _scopeChosen.isEmpty ? null : _copySheet,
                       icon: const Icon(Icons.copy_outlined),
                       label: const Text('Copy label sheet'),
                     ),
@@ -520,7 +580,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
     );
   }
 
-  List<BarcodeLabelPrintItem> get _printItems => _chosen
+  List<BarcodeLabelPrintItem> get _printItems => _scopeChosen
       .map(
         (product) => BarcodeLabelPrintItem(
           product: product,
@@ -531,6 +591,8 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
 
   Future<void> _printOne(Product product) async {
     setState(() {
+      _category = product.category;
+      _search = '';
       _selected
         ..clear()
         ..add(product.id);
@@ -545,6 +607,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   Future<void> _printAllLabels() async {
     setState(() {
       _category = 'All';
+      _search = '';
       _selected
         ..clear()
         ..addAll(store.products.map((p) => p.id));
@@ -611,7 +674,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
         SnackBar(
           content: Text(
             shared
-                ? 'Barcode labels PDF ready: $_totalLabels labels.'
+                ? 'Barcode labels PDF ready: $_scopeLabels labels.'
                 : 'PDF share cancelled.',
           ),
         ),
@@ -636,7 +699,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
       'Product\tPrice\tSize\tBranch\tKisaan barcode\t'
       'Manufacturer barcode\tQuantity\tLabel size\n',
     );
-    for (final product in _chosen) {
+    for (final product in _scopeChosen) {
       buffer.writeln(
         '${product.name}\t${money(product.price)}\t${product.unit}\t'
         '${branchById(_branchId).name}\t'
@@ -650,7 +713,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Label sheet copied: $_totalLabels labels. Paste to print.',
+          'Label sheet copied: $_scopeLabels labels. Paste to print.',
         ),
       ),
     );
