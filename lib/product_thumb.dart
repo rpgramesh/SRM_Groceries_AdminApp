@@ -1,12 +1,15 @@
 // Tiny product/category images shared by Customer and Admin.
-// Real product photo only when Firestore imageUrl is set by owner/Admin;
-// otherwise the exact Kisaan Foods logo is the fallback. No internet
-// photos are downloaded or guessed.
+// Priority: owner/Admin real product photo (Firestore imageUrl), then
+// the relevant bundled product illustration (honey jar for Dabur Honey,
+// juice bottle for Fruit Juices, sambar packet for Aachi Sambar...),
+// and the Kisaan Foods company logo ONLY when no relevant image exists.
+// No internet photos are downloaded or guessed.
 
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
 import 'models.dart';
+import 'product_images.dart';
 
 String categoryEmoji(String category) {
   switch (category) {
@@ -38,6 +41,8 @@ class ProductThumb extends StatelessWidget {
     super.key,
     this.product,
     this.imageUrl,
+    this.imageAsset,
+    this.name,
     this.emoji,
     this.category,
     this.size = 40,
@@ -45,6 +50,8 @@ class ProductThumb extends StatelessWidget {
 
   final Product? product;
   final String? imageUrl;
+  final String? imageAsset;
+  final String? name;
   final String? emoji;
   final String? category;
   final double size;
@@ -52,6 +59,11 @@ class ProductThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = (imageUrl ?? product?.imageUrl ?? '').trim();
+    final asset = relevantProductAsset(
+      name: name ?? product?.name,
+      category: category ?? product?.category,
+      imageAsset: imageAsset ?? product?.imageAsset,
+    );
     return Container(
       width: size,
       height: size,
@@ -65,7 +77,9 @@ class ProductThumb extends StatelessWidget {
           ? Image.network(
               url,
               fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => _logo(),
+              // Real photo failed: relevant illustration, not logo first.
+              errorBuilder: (context, error, stackTrace) =>
+                  asset == null ? _logo() : _illustration(asset),
               loadingBuilder: (context, child, progress) => progress == null
                   ? child
                   : const Center(
@@ -76,9 +90,18 @@ class ProductThumb extends StatelessWidget {
                       ),
                     ),
             )
-          : _logo(),
+          : asset == null
+              ? _logo()
+              : _illustration(asset),
     );
   }
+
+  Widget _illustration(String asset) => Image.asset(
+        asset,
+        fit: BoxFit.cover,
+        semanticLabel: 'Product illustration',
+        errorBuilder: (context, error, stackTrace) => _logo(),
+      );
 
   Widget _logo() => Padding(
         padding: const EdgeInsets.all(2),
@@ -101,6 +124,8 @@ class OrderItemThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ProductThumb(
         imageUrl: item.imageUrl,
+        imageAsset: item.imageAsset,
+        name: item.name,
         emoji: item.emoji,
         category: item.category,
         size: size,

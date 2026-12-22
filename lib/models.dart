@@ -218,6 +218,7 @@ class Product {
     this.isSample = false,
     this.emoji = '🛒',
     this.imageUrl,
+    this.imageAsset,
     this.barcode,
     this.internalBarcode,
     this.costPrice,
@@ -242,9 +243,15 @@ class Product {
   final bool isSample;
   String emoji;
 
-  /// Owner/Admin supplied product photo URL only. Null shows the
-  /// Kisaan Foods logo fallback in the apps.
+  /// Owner/Admin supplied real product photo URL only. When empty the
+  /// relevant bundled illustration (imageAsset / name mapping) shows;
+  /// company logo only when no relevant illustration exists.
   String? imageUrl;
+
+  /// Bundled relevant illustration, e.g.
+  /// assets/images/products/honey.png. Saved to Firestore by Admin
+  /// "Update product images" so Customer reads the same mapping.
+  String? imageAsset;
 
   /// Manufacturer barcode printed on the pack (EAN/UPC), set by Admin
   /// scan or bill import. Null until the real barcode is known.
@@ -305,6 +312,7 @@ class Product {
         'isSample': isSample,
         'emoji': emoji,
         'imageUrl': imageUrl,
+        'imageAsset': imageAsset,
         'barcode': barcode,
         'manufacturerBarcode': barcode,
         'internalBarcode': internalBarcode,
@@ -340,6 +348,7 @@ class Product {
       isSample: map['isSample'] == true,
       emoji: (map['emoji'] ?? '🛒').toString(),
       imageUrl: map['imageUrl']?.toString(),
+      imageAsset: map['imageAsset']?.toString(),
       barcode: (map['manufacturerBarcode'] ?? map['barcode'])?.toString(),
       internalBarcode: map['internalBarcode']?.toString(),
       costPrice: (map['costPrice'] as num?)?.toDouble(),
@@ -357,6 +366,7 @@ class OrderItem {
     required this.price,
     required this.qty,
     this.imageUrl,
+    this.imageAsset,
     this.emoji = '🛒',
     this.category = '',
   });
@@ -367,6 +377,7 @@ class OrderItem {
   final double price;
   int qty;
   final String? imageUrl;
+  final String? imageAsset;
   final String emoji;
   final String category;
 
@@ -379,6 +390,7 @@ class OrderItem {
         'price': price,
         'qty': qty,
         'imageUrl': imageUrl,
+        'imageAsset': imageAsset,
         'emoji': emoji,
         'category': category,
       };
@@ -391,6 +403,7 @@ class OrderItem {
       price: (map['price'] as num?)?.toDouble() ?? 0,
       qty: (map['qty'] as num?)?.toInt() ?? 1,
       imageUrl: map['imageUrl']?.toString(),
+      imageAsset: map['imageAsset']?.toString(),
       emoji: (map['emoji'] ?? '🛒').toString(),
       category: (map['category'] ?? '').toString(),
     );

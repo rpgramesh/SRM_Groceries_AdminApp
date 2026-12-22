@@ -8,6 +8,7 @@
 // Sample prices must never be charged to a real customer.
 
 import 'models.dart';
+import 'product_images.dart';
 
 List<Product> sampleProducts() {
   Product p(
@@ -40,6 +41,7 @@ List<Product> sampleProducts() {
       isAvailable: isAvailable,
       isSample: true,
       emoji: emoji,
+      imageAsset: relevantProductAsset(name: name, category: category),
       barcode: barcode,
       internalBarcode: generateInternalBarcode(id),
       costPrice: costPrice,

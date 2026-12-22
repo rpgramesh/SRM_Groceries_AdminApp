@@ -19,6 +19,7 @@ import 'desktop_support.dart';
 import 'firebase_options.dart';
 import 'models.dart';
 import 'payment_config.dart';
+import 'product_images.dart';
 import 'sample_data.dart';
 
 class AdminStore extends ChangeNotifier {
@@ -1696,6 +1697,82 @@ class AdminStore extends ChangeNotifier {
           .doc(branchId)
           .set(branchSettings.toMap()),
     );
+  }
+
+  bool updatingProductImages = false;
+
+  /// Manager: write the relevant illustration asset (imageAsset) onto
+  /// every existing Firestore product, e.g. Dabur Honey -> honey jar,
+  /// Fruit Juices -> juice bottle, Aachi Sambar -> sambar packet.
+  /// Merge-only: prices, stock and owner real photo imageUrl are
+  /// never overwritten. Customer app reads imageAsset live; it also
+  /// maps by name, so images show even before this button is tapped.
+  Future<String?> updateProductImagesToFirestore() async {
+    if (!kFirebaseConfigured) {
+      return 'Firebase is not configured in this build.';
+    }
+    if (!isManager) {
+      return 'Only a manager can update product images.';
+    }
+    if (updatingProductImages) return 'Image update is already running.';
+    updatingProductImages = true;
+    notifyListeners();
+    try {
+      final db = FirebaseFirestore.instance;
+      final snap = await db.collection('products').get();
+      var updated = 0;
+      var noRelevant = 0;
+      final writes = <void Function(WriteBatch)>[];
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final asset = relevantProductAsset(
+          name: (data['name'] ?? '').toString(),
+          category: (data['category'] ?? '').toString(),
+        );
+        if (asset == null) {
+          noRelevant++;
+          continue;
+        }
+        if ((data['imageAsset'] ?? '').toString() == asset) continue;
+        updated++;
+        writes.add((batch) {
+          batch.set(
+            db.collection('products').doc(doc.id),
+            <String, dynamic>{
+              'imageAsset': asset,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        });
+      }
+      for (var start = 0; start < writes.length; start += 400) {
+        final batch = db.batch();
+        final end = start + 400 > writes.length ? writes.length : start + 400;
+        for (var i = start; i < end; i++) {
+          writes[i](batch);
+        }
+        await batch.commit();
+      }
+      // Reflect locally too; Firestore stream will confirm.
+      for (final product in products) {
+        product.imageAsset = relevantProductAsset(
+              name: product.name,
+              category: product.category,
+            ) ??
+            product.imageAsset;
+      }
+      notifyListeners();
+      return 'Updated relevant product images for $updated products '
+          'in Firestore. $noRelevant products have no relevant '
+          'illustration and keep the Kisaan logo. Real photo URLs, '
+          'prices and stock were not changed.';
+    } catch (error) {
+      return 'Product image update failed: $error';
+    } finally {
+      updatingProductImages = false;
+      notifyListeners();
+    }
   }
 
   /// Manager seed/update of the extracted Kisaan catalog into the

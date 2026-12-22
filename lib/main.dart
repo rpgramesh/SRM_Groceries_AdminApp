@@ -766,6 +766,28 @@ class _AdminShellState extends State<AdminShell> {
                     ],
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
+                      onPressed: store.updatingProductImages
+                          ? null
+                          : () async {
+                              final message = await store
+                                  .updateProductImagesToFirestore();
+                              if (!mounted || message == null) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(message)),
+                              );
+                            },
+                      icon: const Icon(Icons.image_outlined),
+                      label: const Text(
+                          'Update product images in Firestore'),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Relevant image per product (honey jar, juice '
+                      'bottle, sambar packet...). Kisaan logo only '
+                      'when no relevant image exists.',
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) =>
