@@ -1778,7 +1778,7 @@ class _AdminShellState extends State<AdminShell> {
                   child: ListTile(
                     leading: ProductThumb(
                       product: firstOfferProduct,
-                      imageUrl: offer.imageUrl,
+                      imageUrl: offer.effectiveCustomImageUrl,
                       imageAsset: offer.imageAsset,
                       name: firstOfferProduct?.name ?? offer.title,
                       category: firstOfferProduct?.category,
@@ -1836,8 +1836,19 @@ class _AdminShellState extends State<AdminShell> {
     final isNew = existing == null;
     final title = TextEditingController(text: existing?.title ?? '');
     final detail = TextEditingController(text: existing?.detail ?? '');
-    final customImageUrl =
-        TextEditingController(text: existing?.imageUrl ?? '');
+    final existingFirstProduct = existing == null
+        ? null
+        : store.products
+            .where((product) => existing.productIds.contains(product.id))
+            .firstOrNull;
+    final legacyCustom = existing?.customImageUrl ??
+        (existing?.imageUrl != null &&
+                existing!.imageUrl != existingFirstProduct?.imageUrl
+            ? existing.imageUrl
+            : '');
+    final customImageUrl = TextEditingController(text: legacyCustom ?? '');
+    String? previewCheckedUrl;
+    bool? previewLoaded;
     final offerPrice = TextEditingController(
         text: existing?.offerPrice?.toStringAsFixed(2) ?? '');
     final discountPercent = TextEditingController(
@@ -1926,71 +1937,93 @@ class _AdminShellState extends State<AdminShell> {
                       style: TextStyle(color: kMuted, fontSize: 12),
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        ProductThumb(
-                          product: firstSelectedProduct,
-                          imageUrl: customUrl.isEmpty ? null : customUrl,
-                          imageAsset: firstSelectedProduct?.imageAsset ??
-                              existing?.imageAsset,
-                          name: firstSelectedProduct?.name ?? title.text,
-                          category: firstSelectedProduct?.category,
-                          size: 72,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                firstSelectedProduct == null
-                                    ? 'No product selected yet'
-                                    : firstSelectedProduct.name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    color: kGreen),
-                              ),
-                              Text(
-                                customUrl.isNotEmpty
-                                    ? 'Custom offer image preview'
-                                    : firstSelectedProduct == null
-                                        ? 'Kisaan logo will show until a '
-                                            'product or image is selected.'
-                                        : 'Relevant product image preview. '
-                                            'Logo only if no image exists.',
-                                style: const TextStyle(
-                                    color: kMuted, fontSize: 12),
-                              ),
-                              if (selectedProducts.length > 1)
-                                Text(
-                                  '+${selectedProducts.length - 1} more '
-                                  'selected product(s)',
-                                  style: const TextStyle(
-                                      color: kMuted, fontSize: 12),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    OfferImage(
+                      offer: Offer(
+                        id: existing?.id ?? 'preview',
+                        title: title.text,
+                        detail: '',
+                        customImageUrl:
+                            customUrl.isEmpty ? null : customUrl,
+                        imageAsset: firstSelectedProduct?.imageAsset ??
+                            existing?.imageAsset,
+                      ),
+                      product: firstSelectedProduct,
+                      height: 110,
+                      onStatus: (url, loaded) {
+                        if (previewCheckedUrl != url ||
+                            previewLoaded != loaded) {
+                          setSheetState(() {
+                            previewCheckedUrl = url;
+                            previewLoaded = loaded;
+                          });
+                        }
+                      },
                     ),
+                    const SizedBox(height: 6),
+                    Text(
+                      firstSelectedProduct == null
+                          ? 'No product selected yet'
+                          : firstSelectedProduct.name,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, color: kGreen),
+                    ),
+                    Text(
+                      customUrl.isEmpty
+                          ? 'No custom image. Customer sees the selected '
+                              'product image above.'
+                          : directImageUrlError(customUrl) != null
+                              ? 'Custom image link is not a direct image '
+                                  'link, so the product image above will '
+                                  'show. Paste a link ending .jpg, .png '
+                                  'or .webp.'
+                              : previewCheckedUrl == customUrl &&
+                                      previewLoaded == true
+                                  ? 'Custom image loaded. Customer will '
+                                      'see this custom image.'
+                                  : previewCheckedUrl == customUrl &&
+                                          previewLoaded == false
+                                      ? 'Custom image could not load '
+                                          '(blocked or broken link), so '
+                                          'the product image above will '
+                                          'show in Customer app.'
+                                      : 'Checking custom image...',
+                      style: TextStyle(
+                        color: customUrl.isNotEmpty &&
+                                (directImageUrlError(customUrl) != null ||
+                                    (previewCheckedUrl == customUrl &&
+                                        previewLoaded == false))
+                            ? Colors.red
+                            : kMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (selectedProducts.length > 1)
+                      Text(
+                        '+${selectedProducts.length - 1} more '
+                        'selected product(s)',
+                        style:
+                            const TextStyle(color: kMuted, fontSize: 12),
+                      ),
                     const SizedBox(height: 10),
                     TextFormField(
                       controller: customImageUrl,
                       keyboardType: TextInputType.url,
                       decoration: const InputDecoration(
                         labelText: 'Custom offer image URL (optional)',
-                        hintText: 'Leave blank to use selected product image',
+                        hintText:
+                            'Direct image link ending .jpg/.png/.webp, '
+                            'or leave blank for product image',
+                        helperText:
+                            'Right-click image > Copy image address. '
+                            'A webpage link will not show.',
                       ),
-                      onChanged: (_) => setSheetState(() {}),
-                      validator: (value) {
-                        final text = value?.trim() ?? '';
-                        if (text.isEmpty) return null;
-                        return text.startsWith('http://') ||
-                                text.startsWith('https://')
-                            ? null
-                            : 'Enter a valid http/https image URL';
-                      },
+                      onChanged: (_) => setSheetState(() {
+                        previewCheckedUrl = null;
+                        previewLoaded = null;
+                      }),
+                      validator: (value) =>
+                          directImageUrlError(value ?? ''),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -2316,6 +2349,7 @@ class _AdminShellState extends State<AdminShell> {
       imageUrl: customUrl.isNotEmpty
           ? customUrl
           : firstSelectedProduct?.imageUrl,
+      customImageUrl: customUrl.isEmpty ? null : customUrl,
       imageAsset: firstSelectedProduct?.imageAsset,
       offerPrice: double.tryParse(offerPrice.text.trim()),
       discountPercent: double.tryParse(discountPercent.text.trim()),

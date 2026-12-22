@@ -346,6 +346,7 @@ void main() {
       productIds: const <String>['p1'],
       productNames: const <String>['Fresh Tomatoes'],
       imageUrl: 'https://example.com/offer.jpg',
+      customImageUrl: 'https://example.com/custom-offer.webp',
       imageAsset: 'assets/images/products/tomato.png',
       offerPrice: 2.99,
     );
@@ -353,6 +354,14 @@ void main() {
     expect(roundTrip.productIds, <String>['p1']);
     expect(roundTrip.productNames, <String>['Fresh Tomatoes']);
     expect(roundTrip.imageUrl, 'https://example.com/offer.jpg');
+    expect(roundTrip.customImageUrl,
+        'https://example.com/custom-offer.webp');
+    expect(roundTrip.effectiveCustomImageUrl,
+        'https://example.com/custom-offer.webp');
+    expect(directImageUrlError('https://example.com/custom-offer.webp'),
+        isNull);
+    expect(directImageUrlError('https://example.com/free-vector/diwali'),
+        isNotNull);
     expect(roundTrip.imageAsset, 'assets/images/products/tomato.png');
     expect(roundTrip.priceForProduct(product), 2.99);
     expect(roundTrip.priceLabel, 'A\$2.99');

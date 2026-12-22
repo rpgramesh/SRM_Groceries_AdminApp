@@ -139,3 +139,72 @@ class CategoryImageChip extends StatelessWidget {
     );
   }
 }
+
+/// Offer banner image. Priority: Admin custom image URL first;
+/// only if that fails to load (webpage link, hotlink block, 404)
+/// does it fall back to the selected product image, then logo.
+/// [onStatus] reports load success/failure for the Admin preview
+/// so it never claims "custom preview" while showing the product.
+class OfferImage extends StatelessWidget {
+  const OfferImage({
+    super.key,
+    required this.offer,
+    this.product,
+    this.height = 110,
+    this.onStatus,
+  });
+
+  final Offer offer;
+  final Product? product;
+  final double height;
+  final void Function(String url, bool loaded)? onStatus;
+
+  void _report(String url, bool loaded) {
+    final callback = onStatus;
+    if (callback == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      callback(url, loaded);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customUrl = offer.effectiveCustomImageUrl;
+    final fallback = ProductThumb(
+      product: product,
+      imageAsset: offer.imageAsset,
+      name: product?.name ?? offer.title,
+      category: product?.category,
+      size: height,
+    );
+    return Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE3D5B8)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: customUrl == null || directImageUrlError(customUrl) != null
+          ? Center(child: fallback)
+          : Image.network(
+              customUrl,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: height,
+              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                if (frame != null) _report(customUrl, true);
+                return child;
+              },
+              loadingBuilder: (context, child, progress) => progress == null
+                  ? child
+                  : Center(child: fallback),
+              errorBuilder: (context, error, stackTrace) {
+                _report(customUrl, false);
+                return Center(child: fallback);
+              },
+            ),
+    );
+  }
+}

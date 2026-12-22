@@ -892,6 +892,40 @@ class ShopOrder {
   }
 }
 
+/// Returns an error when [raw] is not a direct image link.
+/// A webpage/free-vector page URL will not render in Image.network;
+/// Admin must paste the direct file link ending .jpg/.png/.webp
+/// (query strings after the extension are fine), or leave it blank
+/// to use the selected product image.
+String? directImageUrlError(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return null;
+  final uri = Uri.tryParse(text);
+  if (uri == null ||
+      !(uri.scheme == 'http' || uri.scheme == 'https') ||
+      uri.host.isEmpty) {
+    return 'Enter a valid http/https direct image URL';
+  }
+  final path = uri.path.toLowerCase();
+  const extensions = <String>[
+    '.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.bmp',
+  ];
+  if (extensions.any(path.endsWith)) return null;
+  final query = uri.query.toLowerCase();
+  if (query.contains('format=jpg') ||
+      query.contains('format=jpeg') ||
+      query.contains('format=png') ||
+      query.contains('format=webp') ||
+      query.contains('fm=jpg') ||
+      query.contains('fm=png') ||
+      query.contains('fm=webp')) {
+    return null;
+  }
+  return 'This is not a direct image link. Open the image, copy the '
+      'image address ending .jpg, .png or .webp, or leave blank to '
+      'use the product image.';
+}
+
 class Offer {
   Offer({
     required this.id,
@@ -905,6 +939,7 @@ class Offer {
     List<String>? productIds,
     List<String>? productNames,
     this.imageUrl,
+    this.customImageUrl,
     this.imageAsset,
     this.offerPrice,
     this.discountPercent,
@@ -937,7 +972,22 @@ class Offer {
   /// the first selected product image (real photo, then relevant
   /// bundled illustration), and the Kisaan logo only as last fallback.
   String? imageUrl;
+
+  /// Admin-entered custom offer banner. This has priority over the
+  /// selected product image in Customer/Admin when it loads. Kept
+  /// separate from [imageUrl] (legacy/product mirror) so reopening
+  /// the editor never mistakes a product photo for a custom banner.
+  String? customImageUrl;
   String? imageAsset;
+
+  /// Effective custom banner URL, including legacy offers saved
+  /// before customImageUrl existed.
+  String? get effectiveCustomImageUrl {
+    final custom = customImageUrl?.trim();
+    if (custom != null && custom.isNotEmpty) return custom;
+    final legacy = imageUrl?.trim();
+    return legacy == null || legacy.isEmpty ? null : legacy;
+  }
 
   /// Optional price for each selected product, or percentage discount.
   /// If both are set, offerPrice wins. Customer cart uses the lower
@@ -1017,6 +1067,7 @@ class Offer {
         'productIds': productIds,
         'productNames': productNames,
         'imageUrl': imageUrl,
+        'customImageUrl': customImageUrl,
         'imageAsset': imageAsset,
         'offerPrice': offerPrice,
         'discountPercent': discountPercent,
@@ -1043,6 +1094,7 @@ class Offer {
     double? numberValue(Object? raw) =>
         raw is num ? raw.toDouble() : double.tryParse('${raw ?? ''}');
     final rawImageUrl = map['imageUrl']?.toString().trim();
+    final rawCustomImageUrl = map['customImageUrl']?.toString().trim();
     final rawImageAsset = map['imageAsset']?.toString().trim();
     return Offer(
       id: id,
@@ -1056,6 +1108,9 @@ class Offer {
       productIds: stringList(map['productIds']),
       productNames: stringList(map['productNames']),
       imageUrl: rawImageUrl == null || rawImageUrl.isEmpty ? null : rawImageUrl,
+      customImageUrl: rawCustomImageUrl == null || rawCustomImageUrl.isEmpty
+          ? null
+          : rawCustomImageUrl,
       imageAsset:
           rawImageAsset == null || rawImageAsset.isEmpty ? null : rawImageAsset,
       offerPrice: numberValue(map['offerPrice']),
