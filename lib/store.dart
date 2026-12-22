@@ -1341,6 +1341,13 @@ class AdminStore extends ChangeNotifier {
   /// POS / stock scan lookup: Kisaan internal label code AND the
   /// manufacturer pack barcode both find the product (UPC-A and its
   /// EAN-13 form count as the same code).
+  Product? productById(String id) {
+    for (final product in products) {
+      if (product.id == id) return product;
+    }
+    return null;
+  }
+
   Product? productByBarcode(String barcode) {
     if (normalizeBarcodeCode(barcode).isEmpty) return null;
     for (final product in products) {

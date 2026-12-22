@@ -17,6 +17,7 @@ import 'app_theme.dart';
 import 'desktop_support.dart';
 import 'bill_parser.dart';
 import 'models.dart';
+import 'product_thumb.dart';
 import 'ocr/ocr_service.dart';
 import 'store.dart';
 
@@ -836,13 +837,21 @@ class _ImportPageState extends State<ImportPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(
-                    '${product.emoji} ${product.name}',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                      color: kGreen,
-                    ),
+                  Row(
+                    children: <Widget>[
+                      ProductThumb(product: product, size: 40),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          product.name,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                            color: kGreen,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   Text(
                     '${product.category} - ${product.unit} - '

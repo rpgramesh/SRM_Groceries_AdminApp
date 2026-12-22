@@ -11,6 +11,7 @@ import 'app_theme.dart';
 import 'barcode_label_print.dart';
 import 'barcode_widget.dart';
 import 'models.dart';
+import 'product_thumb.dart';
 import 'store.dart';
 
 class BarcodeLabelsPage extends StatefulWidget {
@@ -36,6 +37,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   final Set<String> _selected = <String>{};
   final Map<String, int> _qty = <String, int>{};
   String _category = 'All';
+  String _search = '';
   late String _branchId;
   String _size = '50x30';
   bool _generating = false;
@@ -50,11 +52,17 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
     _branchId = widget.initialBranchId ?? kDefaultBranchId;
   }
 
-  List<Product> get _visible => _category == 'All'
-      ? store.products
-      : store.products
-          .where((product) => product.category == _category)
-          .toList();
+  List<Product> get _visible {
+    final query = _search.trim().toLowerCase();
+    return store.products.where((product) {
+      if (_category != 'All' && product.category != _category) return false;
+      if (query.isEmpty) return true;
+      return product.name.toLowerCase().contains(query) ||
+          product.category.toLowerCase().contains(query) ||
+          (product.internalBarcode ?? '').contains(query) ||
+          (product.barcode ?? '').toLowerCase().contains(query);
+    }).toList();
+  }
 
   List<Product> get _chosen =>
       store.products.where((p) => _selected.contains(p.id)).toList();
@@ -124,13 +132,21 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                 const LinearProgressIndicator(),
               ],
               const SizedBox(height: 16),
+              TextField(
+                onChanged: (value) => setState(() => _search = value),
+                decoration: const InputDecoration(
+                  hintText: 'Search product, category or barcode...',
+                  prefixIcon: Icon(Icons.search, color: kGreen),
+                ),
+              ),
+              const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: <Widget>[
                   for (final category in categories)
-                    ChoiceChip(
-                      label: Text(category),
+                    CategoryImageChip(
+                      category: category,
                       selected: _category == category,
                       onSelected: (_) => setState(() => _category = category),
                     ),
@@ -352,9 +368,17 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
             _selected.remove(product.id);
           }
         }),
-        title: Text(
-          product.name,
-          style: const TextStyle(fontWeight: FontWeight.w800),
+        title: Row(
+          children: <Widget>[
+            ProductThumb(product: product, size: 38),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                product.name,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
         ),
         subtitle: Text(
           '${money(product.price)} - ${product.unit} - '

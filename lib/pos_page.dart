@@ -25,6 +25,7 @@ import 'app_theme.dart';
 import 'desktop_support.dart';
 import 'firebase_options.dart';
 import 'models.dart';
+import 'product_thumb.dart';
 import 'store.dart';
 
 class _PaymentDraft {
@@ -1030,8 +1031,8 @@ class _PosPageState extends State<PosPage> {
                 .map(
                   (item) => Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(item),
+                    child: CategoryImageChip(
+                      category: item,
                       selected: category == item,
                       onSelected: (_) => setState(() => category = item),
                     ),
@@ -1091,10 +1092,7 @@ class _PosPageState extends State<PosPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(
-                          product.emoji,
-                          style: const TextStyle(fontSize: 20),
-                        ),
+                        ProductThumb(product: product, size: 36),
                         const SizedBox(height: 4),
                         Text(
                           product.name,
@@ -1741,6 +1739,11 @@ class _PosPageState extends State<PosPage> {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: <Widget>[
+          ProductThumb(
+            product: store.productById(item.productId),
+            size: 36,
+          ),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -217,6 +217,7 @@ class Product {
     this.isAvailable = true,
     this.isSample = false,
     this.emoji = '🛒',
+    this.imageUrl,
     this.barcode,
     this.internalBarcode,
     this.costPrice,
@@ -240,6 +241,10 @@ class Product {
   bool isAvailable;
   final bool isSample;
   String emoji;
+
+  /// Owner/Admin supplied product photo URL only. Null shows the
+  /// Kisaan Foods logo fallback in the apps.
+  String? imageUrl;
 
   /// Manufacturer barcode printed on the pack (EAN/UPC), set by Admin
   /// scan or bill import. Null until the real barcode is known.
@@ -299,6 +304,7 @@ class Product {
         'isAvailable': isAvailable,
         'isSample': isSample,
         'emoji': emoji,
+        'imageUrl': imageUrl,
         'barcode': barcode,
         'manufacturerBarcode': barcode,
         'internalBarcode': internalBarcode,
@@ -333,6 +339,7 @@ class Product {
       isAvailable: map['isAvailable'] != false,
       isSample: map['isSample'] == true,
       emoji: (map['emoji'] ?? '🛒').toString(),
+      imageUrl: map['imageUrl']?.toString(),
       barcode: (map['manufacturerBarcode'] ?? map['barcode'])?.toString(),
       internalBarcode: map['internalBarcode']?.toString(),
       costPrice: (map['costPrice'] as num?)?.toDouble(),
@@ -349,6 +356,9 @@ class OrderItem {
     required this.unit,
     required this.price,
     required this.qty,
+    this.imageUrl,
+    this.emoji = '🛒',
+    this.category = '',
   });
 
   final String productId;
@@ -356,6 +366,9 @@ class OrderItem {
   final String unit;
   final double price;
   int qty;
+  final String? imageUrl;
+  final String emoji;
+  final String category;
 
   double get lineTotal => price * qty;
 
@@ -365,6 +378,9 @@ class OrderItem {
         'unit': unit,
         'price': price,
         'qty': qty,
+        'imageUrl': imageUrl,
+        'emoji': emoji,
+        'category': category,
       };
 
   factory OrderItem.fromMap(Map<String, dynamic> map) {
@@ -374,6 +390,9 @@ class OrderItem {
       unit: (map['unit'] ?? '').toString(),
       price: (map['price'] as num?)?.toDouble() ?? 0,
       qty: (map['qty'] as num?)?.toInt() ?? 1,
+      imageUrl: map['imageUrl']?.toString(),
+      emoji: (map['emoji'] ?? '🛒').toString(),
+      category: (map['category'] ?? '').toString(),
     );
   }
 }

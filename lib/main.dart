@@ -12,6 +12,7 @@ import 'firebase_options.dart';
 import 'import_page.dart';
 import 'models.dart';
 import 'payments_page.dart';
+import 'product_thumb.dart';
 import 'pos_page.dart';
 import 'sign_in_page.dart';
 import 'store.dart';
@@ -53,6 +54,8 @@ class _AdminShellState extends State<AdminShell> {
   String stockSearch = '';
   String stockFilter = 'All';
   String loyaltySearch = '';
+  String productCategory = 'All';
+  String stockCategory = 'All';
 
   @override
   void dispose() {
@@ -380,10 +383,7 @@ class _AdminShellState extends State<AdminShell> {
                   visualDensity: VisualDensity.compact,
                   contentPadding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                  leading: Text(
-                    row.product.emoji,
-                    style: const TextStyle(fontSize: 22),
-                  ),
+                  leading: ProductThumb(product: row.product, size: 38),
                   title: Text(row.product.name),
                   subtitle: Text(
                     '${branchById(row.branchId).name} - '
@@ -419,6 +419,26 @@ class _AdminShellState extends State<AdminShell> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _categoryChipsRow(
+      String selected, ValueChanged<String> onChanged) {
+    return SizedBox(
+      height: 42,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: kCategories.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (context, index) {
+          final name = index == 0 ? 'All' : kCategories[index - 1];
+          return CategoryImageChip(
+            category: name,
+            selected: selected == name,
+            onSelected: (_) => onChanged(name),
+          );
+        },
+      ),
     );
   }
 
@@ -548,8 +568,19 @@ class _AdminShellState extends State<AdminShell> {
                             ),
                             const SizedBox(height: 10),
                             for (final item in order.items)
-                              Text(
-                                '${item.qty} x ${item.name} (${item.unit}) - ${money(item.lineTotal)}',
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Row(
+                                  children: <Widget>[
+                                    OrderItemThumb(item: item, size: 32),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '${item.qty} x ${item.name} (${item.unit}) - ${money(item.lineTotal)}',
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             if (order.loyaltyPointsRedeemed > 0 ||
                                 order.loyaltyPointsEarned > 0)
@@ -677,11 +708,13 @@ class _AdminShellState extends State<AdminShell> {
     final visible = store.products
         .where(
           (product) =>
-              query.isEmpty ||
+              (productCategory == 'All' ||
+                  product.category == productCategory) &&
+              (query.isEmpty ||
               product.name.toLowerCase().contains(query) ||
               product.category.toLowerCase().contains(query) ||
               (product.internalBarcode ?? '').contains(query) ||
-              (product.barcode ?? '').toLowerCase().contains(query),
+              (product.barcode ?? '').toLowerCase().contains(query)),
         )
         .toList();
     return Scaffold(
@@ -756,9 +789,16 @@ class _AdminShellState extends State<AdminShell> {
             child: TextField(
               onChanged: (value) => setState(() => productSearch = value),
               decoration: const InputDecoration(
-                hintText: 'Search products...',
+                hintText: 'Search product, category or barcode...',
                 prefixIcon: Icon(Icons.search, color: kGreen),
               ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: _categoryChipsRow(
+              productCategory,
+              (value) => setState(() => productCategory = value),
             ),
           ),
           Expanded(
@@ -781,10 +821,7 @@ class _AdminShellState extends State<AdminShell> {
                       final product = visible[index];
                       return Card(
                         child: ListTile(
-                          leading: Text(
-                            product.emoji,
-                            style: const TextStyle(fontSize: 28),
-                          ),
+                          leading: ProductThumb(product: product, size: 44),
                           title: Text(
                             product.name,
                             style: const TextStyle(fontWeight: FontWeight.w800),
@@ -890,6 +927,7 @@ class _AdminShellState extends State<AdminShell> {
     var atDelahey = existing?.availableAt('delahey') ?? true;
     final emoji = TextEditingController(text: existing?.emoji ?? '🛒');
     final barcode = TextEditingController(text: existing?.barcode ?? '');
+    final imageUrl = TextEditingController(text: existing?.imageUrl ?? '');
     final costPrice = TextEditingController(
       text: existing?.costPrice?.toStringAsFixed(2) ?? '',
     );
@@ -943,7 +981,7 @@ class _AdminShellState extends State<AdminShell> {
                             .map(
                               (item) => DropdownMenuItem<String>(
                                 value: item,
-                                child: Text(item),
+                                child: Text('${categoryEmoji(item)}  $item'),
                               ),
                             )
                             .toList(),
@@ -974,6 +1012,15 @@ class _AdminShellState extends State<AdminShell> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: imageUrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Product image URL (optional)',
+                          helperText:
+                              'Leave blank to show Kisaan Foods logo',
+                        ),
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -1153,6 +1200,7 @@ class _AdminShellState extends State<AdminShell> {
       isAvailable: available,
       isSample: existing?.isSample ?? false,
       emoji: emoji.text.trim().isEmpty ? '🛒' : emoji.text.trim(),
+      imageUrl: imageUrl.text.trim().isEmpty ? null : imageUrl.text.trim(),
       barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim(),
       internalBarcode: existing?.internalBarcode,
       costPrice: double.tryParse(costPrice.text.trim()),
@@ -1383,6 +1431,9 @@ class _AdminShellState extends State<AdminShell> {
     }
 
     final visible = store.products.where((product) {
+      if (stockCategory != 'All' && product.category != stockCategory) {
+        return false;
+      }
       if (branchFilter != 'all' && !product.availableAt(branchFilter)) {
         return false;
       }
@@ -1489,11 +1540,16 @@ class _AdminShellState extends State<AdminShell> {
         TextField(
           onChanged: (value) => setState(() => stockSearch = value),
           decoration: const InputDecoration(
-            hintText: 'Search stock...',
+            hintText: 'Search stock, product or category...',
             prefixIcon: Icon(Icons.search, color: kGreen),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
+        _categoryChipsRow(
+          stockCategory,
+          (value) => setState(() => stockCategory = value),
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           children: <Widget>[
@@ -1525,10 +1581,7 @@ class _AdminShellState extends State<AdminShell> {
                     children: <Widget>[
                       Row(
                         children: <Widget>[
-                          Text(
-                            product.emoji,
-                            style: const TextStyle(fontSize: 24),
-                          ),
+                          ProductThumb(product: product, size: 42),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
