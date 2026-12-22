@@ -1740,7 +1740,7 @@ class _PosPageState extends State<PosPage> {
       child: Row(
         children: <Widget>[
           ProductThumb(
-            product: store.productById(item.productId),
+            product: store.productById(item.productId ?? ''),
             size: 36,
           ),
           const SizedBox(width: 8),
