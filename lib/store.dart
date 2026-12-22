@@ -1718,55 +1718,90 @@ class AdminStore extends ChangeNotifier {
     updatingProductImages = true;
     notifyListeners();
     try {
+      String normalize(String value) => value
+          .toLowerCase()
+          .replaceAll('&', ' and ')
+          .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+          .trim()
+          .replaceAll(RegExp(r'\s+'), ' ');
+
+      // Catalog is the source of truth for the 109 extracted products.
+      // Match Firestore docs by document id first, then normalized name,
+      // so renamed/re-imported docs still get the correct illustration.
+      final catalogById = <String, String>{};
+      final catalogByName = <String, String>{};
+      for (final product in sampleProducts()) {
+        final asset = product.imageAsset ??
+            relevantProductAsset(name: product.name, category: product.category);
+        if (asset == null) continue;
+        catalogById[product.id] = asset;
+        catalogByName[normalize(product.name)] = asset;
+      }
+
       final db = FirebaseFirestore.instance;
       final snap = await db.collection('products').get();
+      if (snap.docs.isEmpty) {
+        return 'Product image update failed: no products found in '
+            'Firestore. Import the catalog first, then tap Update again.';
+      }
       var updated = 0;
+      var alreadyCorrect = 0;
       var noRelevant = 0;
-      final writes = <void Function(WriteBatch)>[];
+      final assetByDocId = <String, String>{};
       for (final doc in snap.docs) {
         final data = doc.data();
-        final asset = relevantProductAsset(
-          name: (data['name'] ?? '').toString(),
-          category: (data['category'] ?? '').toString(),
-        );
+        final name = (data['name'] ?? '').toString();
+        final category = (data['category'] ?? '').toString();
+        final asset = catalogById[doc.id] ??
+            catalogByName[normalize(name)] ??
+            relevantProductAsset(name: name, category: category);
         if (asset == null) {
           noRelevant++;
           continue;
         }
-        if ((data['imageAsset'] ?? '').toString() == asset) continue;
-        updated++;
-        writes.add((batch) {
+        assetByDocId[doc.id] = asset;
+        if ((data['imageAsset'] ?? '').toString() == asset) {
+          alreadyCorrect++;
+        }
+      }
+      if (assetByDocId.isEmpty) {
+        return 'Product image update failed: 0 of ${snap.docs.length} '
+            'Firestore products matched a relevant illustration. '
+            'Check product names/categories, then tap Update again.';
+      }
+      // Merge-write every matched product (even if already correct) so
+      // the count means docs actually written/confirmed in Firestore,
+      // never a misleading 0 when all 109 already had the right asset.
+      final entries = assetByDocId.entries.toList();
+      for (var start = 0; start < entries.length; start += 400) {
+        final batch = db.batch();
+        final end = start + 400 > entries.length ? entries.length : start + 400;
+        for (var i = start; i < end; i++) {
           batch.set(
-            db.collection('products').doc(doc.id),
+            db.collection('products').doc(entries[i].key),
             <String, dynamic>{
-              'imageAsset': asset,
+              'imageAsset': entries[i].value,
               'updatedAt': FieldValue.serverTimestamp(),
             },
             SetOptions(merge: true),
           );
-        });
-      }
-      for (var start = 0; start < writes.length; start += 400) {
-        final batch = db.batch();
-        final end = start + 400 > writes.length ? writes.length : start + 400;
-        for (var i = start; i < end; i++) {
-          writes[i](batch);
         }
         await batch.commit();
+        updated += end - start;
       }
       // Reflect locally too; Firestore stream will confirm.
       for (final product in products) {
-        product.imageAsset = relevantProductAsset(
-              name: product.name,
-              category: product.category,
-            ) ??
+        product.imageAsset = assetByDocId[product.id] ??
+            catalogByName[normalize(product.name)] ??
+            relevantProductAsset(name: product.name, category: product.category) ??
             product.imageAsset;
       }
       notifyListeners();
-      return 'Updated relevant product images for $updated products '
-          'in Firestore. $noRelevant products have no relevant '
-          'illustration and keep the Kisaan logo. Real photo URLs, '
-          'prices and stock were not changed.';
+      return 'Updated relevant product images for $updated of '
+          '${snap.docs.length} products in Firestore '
+          '($alreadyCorrect already correct). $noRelevant products have '
+          'no relevant illustration and keep the Kisaan logo. Real photo '
+          'URLs, prices and stock were not changed.';
     } catch (error) {
       return 'Product image update failed: $error';
     } finally {
