@@ -1948,7 +1948,8 @@ class _AdminShellState extends State<AdminShell> {
                             existing?.imageAsset,
                       ),
                       product: firstSelectedProduct,
-                      height: 110,
+                      height: 132,
+                      compactFallback: true,
                       onStatus: (url, loaded) {
                         if (previewCheckedUrl != url ||
                             previewLoaded != loaded) {
@@ -1969,11 +1970,11 @@ class _AdminShellState extends State<AdminShell> {
                     ),
                     Text(
                       customUrl.isEmpty
-                          ? 'No custom image. Customer sees the selected '
-                              'product image above.'
+                          ? 'No custom image. Customer sees the compact '
+                              'selected product image on the offer card.'
                           : directImageUrlError(customUrl) != null
                               ? 'Custom image link is not a direct image '
-                                  'link, so the product image above will '
+                                  'link, so the compact product image will '
                                   'show. Paste a link ending .jpg, .png '
                                   'or .webp.'
                               : previewCheckedUrl == customUrl &&
@@ -1984,7 +1985,7 @@ class _AdminShellState extends State<AdminShell> {
                                           previewLoaded == false
                                       ? 'Custom image could not load '
                                           '(blocked or broken link), so '
-                                          'the product image above will '
+                                          'the compact product image will '
                                           'show in Customer app.'
                                       : 'Checking custom image...',
                       style: TextStyle(

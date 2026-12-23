@@ -140,71 +140,104 @@ class CategoryImageChip extends StatelessWidget {
   }
 }
 
-/// Offer banner image. Priority: Admin custom image URL first;
-/// only if that fails to load (webpage link, hotlink block, 404)
-/// does it fall back to the selected product image, then logo.
+/// Offer banner image. Priority: Admin custom image URL first,
+/// shown full-width with BoxFit.cover (no white side bars).
+/// If there is no custom image, or it cannot load (webpage link,
+/// hotlink block, 404), there is NO big banner: Customer cards
+/// show only their compact product thumb. Admin preview passes
+/// [compactFallback] to see that same compact product thumb.
 /// [onStatus] reports load success/failure for the Admin preview
 /// so it never claims "custom preview" while showing the product.
-class OfferImage extends StatelessWidget {
+class OfferImage extends StatefulWidget {
   const OfferImage({
     super.key,
     required this.offer,
     this.product,
-    this.height = 110,
+    this.height = 132,
+    this.compactFallback = false,
     this.onStatus,
   });
 
   final Offer offer;
   final Product? product;
   final double height;
+  final bool compactFallback;
   final void Function(String url, bool loaded)? onStatus;
 
+  @override
+  State<OfferImage> createState() => _OfferImageState();
+}
+
+class _OfferImageState extends State<OfferImage> {
+  String? _failedUrl;
+
   void _report(String url, bool loaded) {
-    final callback = onStatus;
+    final callback = widget.onStatus;
     if (callback == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       callback(url, loaded);
     });
   }
 
+  Widget _compactFallback() {
+    if (!widget.compactFallback) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ProductThumb(
+        product: widget.product,
+        imageAsset: widget.offer.imageAsset,
+        name: widget.product?.name ?? widget.offer.title,
+        category: widget.product?.category,
+        size: 64,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final customUrl = offer.effectiveCustomImageUrl;
-    final fallback = ProductThumb(
-      product: product,
-      imageAsset: offer.imageAsset,
-      name: product?.name ?? offer.title,
-      category: product?.category,
-      size: height,
-    );
+    final customUrl = widget.offer.effectiveCustomImageUrl;
+    if (customUrl == null ||
+        directImageUrlError(customUrl) != null ||
+        _failedUrl == customUrl) {
+      return _compactFallback();
+    }
     return Container(
-      height: height,
+      height: widget.height,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: const Color(0xFFF3E8C8),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFE3D5B8)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: customUrl == null || directImageUrlError(customUrl) != null
-          ? Center(child: fallback)
-          : Image.network(
-              customUrl,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: height,
-              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                if (frame != null) _report(customUrl, true);
-                return child;
-              },
-              loadingBuilder: (context, child, progress) => progress == null
-                  ? child
-                  : Center(child: fallback),
-              errorBuilder: (context, error, stackTrace) {
-                _report(customUrl, false);
-                return Center(child: fallback);
-              },
-            ),
+      child: Image.network(
+        customUrl,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: widget.height,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (frame != null) _report(customUrl, true);
+          return child;
+        },
+        loadingBuilder: (context, child, progress) => progress == null
+            ? child
+            : const Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+        errorBuilder: (context, error, stackTrace) {
+          _report(customUrl, false);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _failedUrl != customUrl) {
+              setState(() => _failedUrl = customUrl);
+            }
+          });
+          return _compactFallback();
+        },
+      ),
     );
   }
 }
