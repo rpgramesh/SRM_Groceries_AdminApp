@@ -298,7 +298,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                     child: ListTile(
                       leading: CircleAvatar(
                         backgroundColor: Colors.white,
-                        child: Text(category.emoji),
+                        child: Text(categoryIconEmoji(category.name, category.emoji)),
                       ),
                       title: Text(
                         category.name,

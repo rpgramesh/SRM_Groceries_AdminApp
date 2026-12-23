@@ -177,7 +177,10 @@ void main() {
       branchId: 'cobblebank',
     );
     expect(names, contains('Vessels'));
-    expect(defaultCategoryEmoji('Vessels'), '🍽️');
+    expect(defaultCategoryEmoji('Vessels'), '🍽');
+    expect(categoryIconEmoji('Atta & Rice'), '🌾');
+    expect(categoryIconEmoji('Spices & Masala', '🌶️'), '🌶');
+    expect(categoryIconEmoji('All'), '🍽');
   });
 
   test('shelf unit price and member wallet barcode', () {

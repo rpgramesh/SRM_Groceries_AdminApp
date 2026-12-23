@@ -99,37 +99,69 @@ String categorySlug(String name) {
 String normalizeCategoryName(String name) =>
     name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
+/// Single shared category-icon mapping for Customer and Admin.
+/// Admin emoji style is the source of truth everywhere: category chips,
+/// filters, dropdowns and product-category labels must all use this.
 String defaultCategoryEmoji(String category) {
-  switch (category) {
-    case 'Atta & Rice':
+  final value = normalizeCategoryName(category);
+  switch (value) {
+    case 'all':
+      return '🍽';
+    case 'favourites':
+    case 'favorites':
+      return '❤';
+    case 'atta & rice':
       return '🌾';
-    case 'Spices & Masala':
-      return '🌶️';
-    case 'Dairy & Fresh':
+    case 'spices & masala':
+      return '🌶';
+    case 'dairy & fresh':
       return '🥛';
-    case 'Snacks & Biscuits':
+    case 'snacks & biscuits':
       return '🍪';
-    case 'Frozen':
-      return '❄️';
-    case 'Fresh Vegetables':
+    case 'frozen':
+      return '❄';
+    case 'fresh vegetables':
       return '🥦';
-    case 'Tea/Coffee & Drinks':
+    case 'tea/coffee & drinks':
       return '☕';
-    case 'Household':
+    case 'household':
       return '🧴';
-    case 'Festival':
+    case 'festival':
       return '🪔';
     default:
-      final value = category.trim().toLowerCase();
       if (value.contains('vessel') ||
           value.contains('plate') ||
           value.contains('kitchen') ||
           value.contains('cookware')) {
-        return '🍽️';
+        return '🍽';
       }
       if (value.contains('fruit')) return '🍎';
+      if (value.contains('atta') || value.contains('rice')) return '🌾';
+      if (value.contains('spice') || value.contains('masala')) return '🌶';
+      if (value.contains('dairy') || value.contains('milk')) return '🥛';
+      if (value.contains('snack') || value.contains('biscuit')) return '🍪';
+      if (value.contains('frozen')) return '❄';
+      if (value.contains('vegetable')) return '🥦';
+      if (value.contains('tea') ||
+          value.contains('coffee') ||
+          value.contains('drink')) {
+        return '☕';
+      }
+      if (value.contains('household')) return '🧴';
+      if (value.contains('festival')) return '🪔';
       return '🛒';
   }
+}
+
+/// Display-safe shared category emoji. Strips variation selectors that
+/// trigger Flutter Web missing-Noto-glyph warnings, without changing
+/// the Admin emoji itself.
+String categoryIconEmoji(String category, [String? configuredEmoji]) {
+  final configured = (configuredEmoji ?? '').trim();
+  final value = configured.isEmpty
+      ? defaultCategoryEmoji(category)
+      : configured;
+  return value.replaceAll('\uFE0F', '');
 }
 
 List<ShopCategory> defaultShopCategories() => <ShopCategory>[

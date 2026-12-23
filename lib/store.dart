@@ -89,7 +89,7 @@ class AdminStore extends ChangeNotifier {
   }
 
   String categoryEmojiFor(String name) =>
-      categoryByName(name)?.emoji ?? defaultCategoryEmoji(name);
+      categoryIconEmoji(name, categoryByName(name)?.emoji);
 
   int productCountForCategory(String name) => products
       .where((product) =>

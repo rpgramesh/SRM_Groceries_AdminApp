@@ -125,49 +125,17 @@ class CategoryImageChip extends StatelessWidget {
   final String? label;
   final bool selected;
   final ValueChanged<bool> onSelected;
-  IconData get _icon {
-    final value = category.toLowerCase();
-    if (value == 'all') return Icons.grid_view_rounded;
-    if (value.contains('atta') || value.contains('rice')) {
-      return Icons.rice_bowl_outlined;
-    }
-    if (value.contains('spice') || value.contains('masala')) {
-      return Icons.local_fire_department_outlined;
-    }
-    if (value.contains('dairy') || value.contains('fresh')) {
-      return Icons.egg_alt_outlined;
-    }
-    if (value.contains('snack') || value.contains('biscuit')) {
-      return Icons.cookie_outlined;
-    }
-    if (value.contains('frozen')) return Icons.ac_unit;
-    if (value.contains('vegetable')) return Icons.eco_outlined;
-    if (value.contains('tea') || value.contains('coffee') ||
-        value.contains('drink')) {
-      return Icons.local_cafe_outlined;
-    }
-    if (value.contains('household')) return Icons.cleaning_services_outlined;
-    if (value.contains('festival')) return Icons.celebration_outlined;
-    if (value.contains('vessel') || value.contains('plate') ||
-        value.contains('kitchen') || value.contains('cookware')) {
-      return Icons.dinner_dining_outlined;
-    }
-    if (value.contains('fruit')) return Icons.apple_outlined;
-    return Icons.shopping_basket_outlined;
-  }
-
   @override
   Widget build(BuildContext context) {
-    // Material icon instead of emoji text: Flutter Web can warn about
-    // missing Noto emoji glyphs (variation selectors) and that warning
-    // can mask the real layout error behind a DiagnosticsNode JS error.
+    // Admin emoji style everywhere. categoryIconEmoji strips variation
+    // selectors that trigger Flutter Web missing-Noto-glyph warnings.
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 240, minHeight: 36),
       child: ChoiceChip(
         avatar: CircleAvatar(
           radius: 12,
           backgroundColor: Colors.white,
-          child: Icon(_icon, size: 15, color: kGreen),
+          child: Text(categoryIconEmoji(category, emoji), style: const TextStyle(fontSize: 14, height: 1)),
         ),
         label: Text(
           label ?? category,
