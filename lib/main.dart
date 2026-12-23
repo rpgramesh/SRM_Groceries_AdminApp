@@ -1798,7 +1798,6 @@ class _AdminShellState extends State<AdminShell> {
                       '${offer.priceLabel.isEmpty ? '' : '\nOffer price: ${offer.priceLabel}'}'
                       '\n${branchNamesLabel(offer.branchIds)}'
                       ' - ${offer.scheduleStatusLabel}'
-                      '\n${offer.startLabel}'
                       '\n${offer.endLabel}'
                       '${offer.isSample ? '\nExtracted/sample' : ''}',
                     ),

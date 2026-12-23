@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'models.dart';
 
-/// Live offer schedule line. Updates every second so customers and
+/// Live offer end-time line. Updates every second so customers and
 /// Admin see the exact end time and remaining time without refresh.
+/// Start time is intentionally never shown here.
 class OfferCountdown extends StatefulWidget {
   const OfferCountdown({
     super.key,
@@ -60,9 +61,8 @@ class _OfferCountdownState extends State<OfferCountdown> {
   Widget build(BuildContext context) {
     final offer = widget.offer;
     final status = offer.scheduleStatusLabelAt(_now);
-    final scheduled = status == 'Scheduled';
     final ended = status == 'Ended' || status == 'Off';
-    final when = scheduled ? offer.startLabel : offer.endLabel;
+    final when = offer.endLabel;
     final color = ended ? const Color(0xFFB3261E) : kGreen;
     return Container(
       padding: EdgeInsets.symmetric(
@@ -82,12 +82,14 @@ class _OfferCountdownState extends State<OfferCountdown> {
           SizedBox(width: widget.compact ? 4 : 6),
           Flexible(
             child: Text(
-              '$when  |  ${offer.countdownLabelAt(_now)}',
-              maxLines: 1,
+              widget.compact
+                  ? '$when\n${offer.countdownLabelAt(_now)}'
+                  : '$when  |  ${offer.countdownLabelAt(_now)}',
+              maxLines: widget.compact ? 3 : 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: color,
-                fontSize: widget.compact ? 11 : 12.5,
+                fontSize: widget.compact ? 10.5 : 12.5,
                 height: 1.05,
                 fontWeight: FontWeight.w900,
               ),

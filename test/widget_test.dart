@@ -347,7 +347,7 @@ void main() {
       detail: '',
       startsAt: now.add(const Duration(hours: 1, minutes: 2, seconds: 3)),
     );
-    expect(scheduled.countdownLabelAt(now), 'Starts in 0d 01h 02m 03s');
+    expect(scheduled.countdownLabelAt(now), isNot(contains('Starts')));
     final legacy = Offer(
       id: 'legacy',
       title: 'Legacy',

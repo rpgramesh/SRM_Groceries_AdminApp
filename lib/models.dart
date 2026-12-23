@@ -1068,23 +1068,11 @@ class Offer {
         '$hour12:$minute $suffix';
   }
 
-  String get startLabel => startsAt == null
-      ? 'Start: no start time set'
-      : 'Starts ${dateTimeLabel(startsAt!)}';
-
   String get endLabel => effectiveEndsAt == null
       ? 'End: no end time set'
       : 'Ends ${dateTimeLabel(effectiveEndsAt!)}';
 
-  String get windowLabel {
-    if (startsAt == null && effectiveEndsAt == null) {
-      return 'No date/time limit';
-    }
-    if (startsAt != null && effectiveEndsAt != null) {
-      return '$startLabel - $endLabel';
-    }
-    return startsAt != null ? startLabel : endLabel;
-  }
+  String get windowLabel => endLabel;
 
   static String countdownDurationLabel(Duration duration) {
     final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
@@ -1098,9 +1086,6 @@ class Offer {
 
   String countdownLabelAt(DateTime now) {
     if (!isActive) return 'Offer off';
-    if (startsAt != null && now.isBefore(startsAt!)) {
-      return 'Starts in ${countdownDurationLabel(startsAt!.difference(now))}';
-    }
     final end = effectiveEndsAt;
     if (end == null) return 'No end time set';
     if (now.isAfter(end)) return 'Ended';
