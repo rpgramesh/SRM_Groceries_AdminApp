@@ -1092,7 +1092,7 @@ class _PosPageState extends State<PosPage> {
             itemCount: products.length,
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 190,
-              mainAxisExtent: 112,
+              mainAxisExtent: 86,
               crossAxisSpacing: 8,
               mainAxisSpacing: 8,
             ),
@@ -1104,37 +1104,60 @@ class _PosPageState extends State<PosPage> {
                   borderRadius: BorderRadius.circular(16),
                   onTap: () => _addProduct(product),
                   child: Padding(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(8),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: <Widget>[
-                        ProductThumb(product: product, size: 36),
-                        const SizedBox(height: 4),
-                        Text(
-                          product.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: kGreen,
-                          ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            ProductThumb(product: product, size: 34),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                product.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.12,
+                                  fontWeight: FontWeight.w800,
+                                  color: kGreen,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const Spacer(),
-                        Text(
-                          '${money(product.price)} - ${product.unit}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          soldOut
-                              ? 'Out of stock'
-                              : 'Stock ${product.stockAt(branchId)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: soldOut ? Colors.red : kMuted,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        const SizedBox(height: 7),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                '${money(product.price)} - ${product.unit}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  height: 1.1,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              soldOut
+                                  ? 'Out of stock'
+                                  : 'Stock ${product.stockAt(branchId)}',
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.1,
+                                color: soldOut ? Colors.red : kMuted,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
