@@ -245,19 +245,79 @@ class AdminStore extends ChangeNotifier {
   // hardcoded defaults that were never published to Firestore.
   List<PromoCode> promoCodes = kFirebaseConfigured ? <PromoCode>[] : defaultPromoCodes();
   bool promoCodesFromFirestore = false;
+  String? promoLoadError;
+  bool _promoAutoRepairTried = false;
   String? promoSaveError;
   List<AppNotification> notifications = <AppNotification>[];
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
   static List<PromoCode> defaultPromoCodes() => <PromoCode>[PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25)];
-  bool get hasUnpublishedDefaultPromos => kFirebaseConfigured && promoCodesFromFirestore && defaultPromoCodes().any((d)=>!promoCodes.any((p)=>normalizePromoCode(p.code)==normalizePromoCode(d.code)));
+  /// Default promos with no Firestore document yet. Admin used to
+  /// show KISAAN10/WELCOME5 from local defaults while Customer
+  /// correctly reported the document missing, so these are now
+  /// surfaced explicitly with a Publish action until written.
+  List<PromoCode> get missingDefaultPromos => defaultPromoCodes()
+      .where((d) => !promoCodes
+          .any((p) => normalizePromoCode(p.code) == normalizePromoCode(d.code)))
+      .toList();
+  // Visible whenever a default doc is missing from the live list,
+  // even if the stream is still loading or errored (rules not
+  // published). publishDefaultPromos re-checks the server first,
+  // so tapping it early can never overwrite an existing doc.
+  bool get hasUnpublishedDefaultPromos =>
+      kFirebaseConfigured && missingDefaultPromos.isNotEmpty;
   Future<String?> publishDefaultPromos() async {
     for (final promo in defaultPromoCodes()) {
-      if (promoCodes.any((p)=>normalizePromoCode(p.code)==normalizePromoCode(promo.code))) continue;
+      if (promoCodes.any(
+          (p) => normalizePromoCode(p.code) == normalizePromoCode(promo.code))) {
+        continue;
+      }
+      // Server check first: a doc that exists (even disabled) must
+      // never be overwritten back to active by publishing defaults.
+      if (kFirebaseConfigured && !enteredSampleMode && user != null) {
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection('promo_codes')
+              .doc(normalizePromoCode(promo.code))
+              .get(const GetOptions(source: Source.server));
+          if (doc.exists && doc.data() != null) {
+            promoCodes = <PromoCode>[
+              PromoCode.fromMap(doc.id, doc.data()!),
+              ...promoCodes
+            ];
+            promoCodesFromFirestore = true;
+            notifyListeners();
+            continue;
+          }
+        } catch (_) {
+          // Fall through to savePromo, which reports the exact
+          // error (sample mode / sign-in / permission-denied).
+        }
+      }
       final error = await savePromo(promo);
       if (error != null) return error;
     }
     return null;
+  }
+
+  /// Auto-repair: a signed-in manager opening Admin publishes any
+  /// missing default promo docs once, so Customer never hits
+  /// "No promo_codes/KISAAN10 document" for a promo Admin shows.
+  /// Toggling a promo off keeps its document, so a missing doc
+  /// only means it was never published. Staff (non-manager) use
+  /// the visible Publish button instead.
+  Future<void> maybeAutoRepairDefaultPromos() async {
+    if (_promoAutoRepairTried ||
+        !kFirebaseConfigured ||
+        enteredSampleMode ||
+        user == null ||
+        staffRole != 'manager' ||
+        !promoCodesFromFirestore ||
+        missingDefaultPromos.isEmpty) {
+      return;
+    }
+    _promoAutoRepairTried = true;
+    await publishDefaultPromos();
   }
   double get giftCardOutstanding => giftCards.where((c)=>c.isActive).fold(0,(sum,c)=>sum+c.balance);
   Future<String?> saveGiftCard(GiftCard card) async { final i=giftCards.indexWhere((c)=>c.code==card.code); if(i>=0) giftCards[i]=card; else giftCards=<GiftCard>[card,...giftCards]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('gift_cards').doc(card.code).set(card.toMap())); }
@@ -1193,6 +1253,8 @@ class AdminStore extends ChangeNotifier {
                 : null;
     authProviderLabel = provider;
     notifyListeners();
+    // Promo stream may have loaded before sign-in finished.
+    maybeAutoRepairDefaultPromos();
     return null;
   }
 
@@ -2916,7 +2978,7 @@ class AdminStore extends ChangeNotifier {
         }, onError: (Object _) {}),
       );
       _subs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Gift cards could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _subs.add(db.collection('promo_codes').snapshots().listen((snap){promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList()..sort((x,y)=>x.code.compareTo(y.code));promoCodesFromFirestore=true;notifyListeners();},onError:(Object error){promoCodes=<PromoCode>[];lastError='Promo codes could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _subs.add(db.collection('promo_codes').snapshots().listen((snap){promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList()..sort((x,y)=>x.code.compareTo(y.code));promoCodesFromFirestore=true;promoLoadError=null;notifyListeners();maybeAutoRepairDefaultPromos();},onError:(Object error){promoCodes=<PromoCode>[];promoLoadError='$error';lastError='Promo codes could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       _subs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Notifications could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       _subs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Reviews could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       _subs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Referrals could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
