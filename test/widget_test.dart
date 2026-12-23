@@ -439,5 +439,7 @@ void main() {
     expect(disabled.isActive, isFalse);
     expect(disabled.validFor(100, 'cobblebank'), isFalse);
     expect(disabled.toMap()['isActive'], isFalse);
+    expect(normalizePromoCode(' kickstart 101 '), 'KICKSTART101');
+    expect(normalizePromoCode('Kisaan-10'), 'KISAAN10');
   });
 }

@@ -249,10 +249,10 @@ class AdminStore extends ChangeNotifier {
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
   static List<PromoCode> defaultPromoCodes() => <PromoCode>[PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25)];
-  bool get hasUnpublishedDefaultPromos => kFirebaseConfigured && promoCodesFromFirestore && defaultPromoCodes().any((d)=>!promoCodes.any((p)=>p.code==d.code));
+  bool get hasUnpublishedDefaultPromos => kFirebaseConfigured && promoCodesFromFirestore && defaultPromoCodes().any((d)=>!promoCodes.any((p)=>normalizePromoCode(p.code)==normalizePromoCode(d.code)));
   Future<String?> publishDefaultPromos() async {
     for (final promo in defaultPromoCodes()) {
-      if (promoCodes.any((p)=>p.code==promo.code)) continue;
+      if (promoCodes.any((p)=>normalizePromoCode(p.code)==normalizePromoCode(promo.code))) continue;
       final error = await savePromo(promo);
       if (error != null) return error;
     }
@@ -260,7 +260,7 @@ class AdminStore extends ChangeNotifier {
   }
   double get giftCardOutstanding => giftCards.where((c)=>c.isActive).fold(0,(sum,c)=>sum+c.balance);
   Future<String?> saveGiftCard(GiftCard card) async { final i=giftCards.indexWhere((c)=>c.code==card.code); if(i>=0) giftCards[i]=card; else giftCards=<GiftCard>[card,...giftCards]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('gift_cards').doc(card.code).set(card.toMap())); }
-  Future<String?> savePromo(PromoCode promo) async { final i=promoCodes.indexWhere((c)=>c.code==promo.code); if(i>=0) promoCodes[i]=promo; else promoCodes=<PromoCode>[promo,...promoCodes]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('promo_codes').doc(promo.code).set(promo.toMap())); }
+  Future<String?> savePromo(PromoCode promo) async { final clean=PromoCode(code:normalizePromoCode(promo.code),title:promo.title,percentOff:promo.percentOff,amountOff:promo.amountOff,minimumSpend:promo.minimumSpend,branchId:promo.branchId.trim().toLowerCase(),isActive:promo.isActive,maxUses:promo.maxUses,usedCount:promo.usedCount,expiresAt:promo.expiresAt); final i=promoCodes.indexWhere((c)=>normalizePromoCode(c.code)==clean.code); if(i>=0) promoCodes[i]=clean; else promoCodes=<PromoCode>[clean,...promoCodes]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('promo_codes').doc(clean.code).set(clean.toMap())); }
   Future<String?> saveNotification(AppNotification n) async { final i=notifications.indexWhere((c)=>c.id==n.id); if(i>=0) notifications[i]=n; else notifications=<AppNotification>[n,...notifications]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('notifications').doc(n.id).set(n.toMap())); }
   Future<String?> saveReview(ShopReview r) async { final i=reviews.indexWhere((c)=>c.id==r.id); if(i>=0) reviews[i]=r; else reviews=<ShopReview>[r,...reviews]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('reviews').doc(r.id).set(r.toMap(),SetOptions(merge:true))); }
   Future<String> approveReferral(ReferralRecord rec) async {
