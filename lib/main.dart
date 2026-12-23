@@ -1871,6 +1871,7 @@ class _AdminShellState extends State<AdminShell> {
         text: existing?.discountPercent?.toStringAsFixed(0) ?? '');
     final selectedProductIds = <String>{...?existing?.productIds};
     var productQuery = '';
+    var offerCategory = 'All';
     var active = existing?.isActive ?? true;
     var atCobblebank = existing?.branchIds.contains('cobblebank') ?? true;
     var atDelahey = existing?.branchIds.contains('delahey') ?? true;
@@ -1892,6 +1893,11 @@ class _AdminShellState extends State<AdminShell> {
                 selectedProducts.isEmpty ? null : selectedProducts.first;
             final query = productQuery.trim().toLowerCase();
             final filteredProducts = store.products.where((product) {
+              if (offerCategory != 'All' &&
+                  normalizeCategoryName(product.category) !=
+                      normalizeCategoryName(offerCategory)) {
+                return false;
+              }
               if (query.isEmpty) return true;
               return product.name.toLowerCase().contains(query) ||
                   product.category.toLowerCase().contains(query) ||
@@ -2097,6 +2103,40 @@ class _AdminShellState extends State<AdminShell> {
                       onChanged: (value) =>
                           setSheetState(() => productQuery = value),
                     ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        for (final name in <String>[
+                          'All',
+                          ...store.allCategoryNames
+                        ])
+                          CategoryImageChip(
+                            category: name,
+                            emoji: store.categoryEmojiFor(name),
+                            label: name == 'All'
+                                ? 'All (${store.products.length})'
+                                : '$name (${store.productCountForCategory(name)})'
+                                    '${store.categoryByName(name)?.isActive == false ? ' (off)' : ''}',
+                            selected: offerCategory == name,
+                            onSelected: (_) =>
+                                setSheetState(() => offerCategory = name),
+                          ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        offerCategory == 'All'
+                            ? '${filteredProducts.length} product(s) - '
+                                '${selectedProductIds.length} selected'
+                            : '$offerCategory: ${filteredProducts.length} '
+                                'product(s) - ${selectedProductIds.length} '
+                                'selected (kept across categories)',
+                        style: const TextStyle(color: kMuted, fontSize: 12),
+                      ),
+                    ),
                     if (selectedProducts.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 8),
                       Wrap(
@@ -2127,7 +2167,7 @@ class _AdminShellState extends State<AdminShell> {
                             )
                           : filteredProducts.isEmpty
                               ? const Center(
-                                  child: Text('No products match search.'),
+                                  child: Text('No products match this category/search.'),
                                 )
                               : ListView.builder(
                                   itemCount: filteredProducts.length > 40
