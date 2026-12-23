@@ -144,13 +144,15 @@ pw.Widget _pdfLabel(
   required double codeSize,
   bool border = true,
 }) {
-  // Shelf ticket: huge dollars + superscript cents left, black
-  // unit-price strip, name/unit centre, barcode right.
+  // Shelf ticket: price left; full product name, unit and branch
+  // top-right; unit-price strip bottom-left; barcode + KF code
+  // bottom-right (no label-size text on the ticket).
   final ean = toEan13(product.labelBarcode);
   final unitPrice =
       unitPriceLabel(product.price, product.unit, name: product.name);
-  final barcodeWidthMm = widthMm * 0.27;
+  final barcodeWidthMm = widthMm * 0.38;
   final priceWidthMm = widthMm * 0.34;
+  final detailsWidthMm = widthMm - priceWidthMm - 3.4;
   const ink = PdfColor.fromInt(0xFF344054);
   return pw.Container(
     width: widthMm * PdfPageFormat.mm,
@@ -175,144 +177,157 @@ pw.Widget _pdfLabel(
                   fit: pw.BoxFit.scaleDown,
                   alignment: pw.Alignment.topLeft,
                   child: pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: <pw.Widget>[
-                  pw.Padding(
-                    padding: pw.EdgeInsets.only(top: priceSize * 0.28),
-                    child: pw.Text(
-                      '\$',
-                      style: pw.TextStyle(
-                        fontSize: priceSize * 0.42,
-                        fontWeight: pw.FontWeight.bold,
-                        color: ink,
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: <pw.Widget>[
+                      pw.Padding(
+                        padding: pw.EdgeInsets.only(top: priceSize * 0.28),
+                        child: pw.Text(
+                          '\$',
+                          style: pw.TextStyle(
+                            fontSize: priceSize * 0.42,
+                            fontWeight: pw.FontWeight.bold,
+                            color: ink,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  pw.Text(
-                    shelfPriceDollars(product.price),
-                    style: pw.TextStyle(
-                      fontSize: priceSize,
-                      fontWeight: pw.FontWeight.bold,
-                      color: ink,
-                    ),
-                  ),
-                  pw.Padding(
-                    padding: pw.EdgeInsets.only(top: priceSize * 0.10),
-                    child: pw.Text(
-                      shelfPriceCents(product.price),
-                      style: pw.TextStyle(
-                        fontSize: priceSize * 0.48,
-                        fontWeight: pw.FontWeight.bold,
-                        color: ink,
+                      pw.Text(
+                        shelfPriceDollars(product.price),
+                        style: pw.TextStyle(
+                          fontSize: priceSize,
+                          fontWeight: pw.FontWeight.bold,
+                          color: ink,
+                        ),
                       ),
-                    ),
-                  ),
-                ],
+                      pw.Padding(
+                        padding: pw.EdgeInsets.only(top: priceSize * 0.10),
+                        child: pw.Text(
+                          shelfPriceCents(product.price),
+                          style: pw.TextStyle(
+                            fontSize: priceSize * 0.48,
+                            fontWeight: pw.FontWeight.bold,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
               pw.SizedBox(width: 1 * PdfPageFormat.mm),
               pw.Expanded(
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: <pw.Widget>[
-                    pw.Text(
-                      _pdfText(product.name),
-                      maxLines: 3,
-                      overflow: pw.TextOverflow.clip,
-                      style: pw.TextStyle(
-                        fontSize: nameSize,
-                        fontWeight: pw.FontWeight.bold,
-                        color: ink,
-                        lineSpacing: 0.5,
-                      ),
-                    ),
-                    pw.Text(
-                      _pdfText(product.unit),
-                      maxLines: 1,
-                      overflow: pw.TextOverflow.clip,
-                      style: pw.TextStyle(fontSize: nameSize, color: ink),
-                    ),
-                    pw.Text(
-                      _pdfText('$branchName - Kisaan Foods'),
-                      maxLines: 1,
-                      overflow: pw.TextOverflow.clip,
-                      style: pw.TextStyle(fontSize: detailSize),
-                    ),
-                  ],
-                ),
-              ),
-              pw.SizedBox(width: 1 * PdfPageFormat.mm),
-              pw.SizedBox(
-                width: barcodeWidthMm * PdfPageFormat.mm,
-                child: pw.Column(
-                  children: <pw.Widget>[
-                    if (ean != null)
-                      pw.SvgImage(
-                        svg: _ean13Svg(ean),
-                        fit: pw.BoxFit.fill,
-                        width: barcodeWidthMm * PdfPageFormat.mm,
-                        height: barcodeHeightMm * PdfPageFormat.mm,
-                      )
-                    else
-                      pw.Container(
-                        height: barcodeHeightMm * PdfPageFormat.mm,
-                        alignment: pw.Alignment.center,
-                        decoration: pw.BoxDecoration(
-                          border: pw.Border.all(
-                              color: PdfColors.grey400, width: 0.4),
-                        ),
-                        child: pw.Text(
-                          _pdfText(
-                            normalizeBarcodeCode(product.labelBarcode).isEmpty
-                                ? 'No barcode yet'
-                                : normalizeBarcodeCode(product.labelBarcode),
-                          ),
+                child: pw.FittedBox(
+                  fit: pw.BoxFit.scaleDown,
+                  alignment: pw.Alignment.topLeft,
+                  child: pw.SizedBox(
+                    width: detailsWidthMm * PdfPageFormat.mm,
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      mainAxisSize: pw.MainAxisSize.min,
+                      children: <pw.Widget>[
+                        pw.Text(
+                          _pdfText(product.name),
                           style: pw.TextStyle(
-                            fontSize: codeSize,
+                            fontSize: nameSize,
                             fontWeight: pw.FontWeight.bold,
+                            color: ink,
+                            lineSpacing: 0.5,
                           ),
                         ),
-                      ),
-                    pw.Text(
-                      _pdfText(
-                        product.hasInternalBarcode
-                            ? internalBarcodeLabel(product.internalBarcode)
-                            : (ean ?? ''),
-                      ),
-                      textAlign: pw.TextAlign.center,
-                      maxLines: 1,
-                      overflow: pw.TextOverflow.clip,
-                      style: pw.TextStyle(fontSize: codeSize),
+                        pw.Text(
+                          _pdfText(product.unit),
+                          style: pw.TextStyle(fontSize: nameSize, color: ink),
+                        ),
+                        pw.Text(
+                          _pdfText('$branchName - Kisaan Foods'),
+                          style: pw.TextStyle(fontSize: detailSize),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ],
           ),
         ),
+        pw.SizedBox(height: 0.6 * PdfPageFormat.mm),
         pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: <pw.Widget>[
             if (unitPrice.isNotEmpty)
               pw.Flexible(
                 child: pw.Container(
-                padding: const pw.EdgeInsets.symmetric(
-                  horizontal: 1.5 * PdfPageFormat.mm,
-                  vertical: 0.6 * PdfPageFormat.mm,
-                ),
-                color: ink,
-                child: pw.Text(
-                  _pdfText(unitPrice),
-                  maxLines: 1,
-                  overflow: pw.TextOverflow.clip,
-                  style: pw.TextStyle(
-                    color: PdfColors.white,
-                    fontSize: detailSize + 1.5,
-                    fontWeight: pw.FontWeight.bold,
+                  padding: const pw.EdgeInsets.symmetric(
+                    horizontal: 1.5 * PdfPageFormat.mm,
+                    vertical: 0.6 * PdfPageFormat.mm,
+                  ),
+                  color: ink,
+                  child: pw.Text(
+                    _pdfText(unitPrice),
+                    maxLines: 1,
+                    overflow: pw.TextOverflow.clip,
+                    style: pw.TextStyle(
+                      color: PdfColors.white,
+                      fontSize: detailSize + 1.5,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
                   ),
                 ),
-                ),
               ),
+            pw.Spacer(),
+            pw.SizedBox(
+              width: barcodeWidthMm * PdfPageFormat.mm,
+              child: pw.Column(
+                mainAxisSize: pw.MainAxisSize.min,
+                children: <pw.Widget>[
+                  if (ean != null)
+                    pw.SvgImage(
+                      svg: _ean13Svg(ean),
+                      fit: pw.BoxFit.fill,
+                      width: barcodeWidthMm * PdfPageFormat.mm,
+                      height: barcodeHeightMm * PdfPageFormat.mm,
+                    )
+                  else
+                    pw.Container(
+                      height: barcodeHeightMm * PdfPageFormat.mm,
+                      alignment: pw.Alignment.center,
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border.all(
+                            color: PdfColors.grey400, width: 0.4),
+                      ),
+                      child: pw.Text(
+                        _pdfText(
+                          normalizeBarcodeCode(product.labelBarcode).isEmpty
+                              ? 'No barcode yet'
+                              : normalizeBarcodeCode(product.labelBarcode),
+                        ),
+                        style: pw.TextStyle(
+                          fontSize: codeSize,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  if (ean != null)
+                    pw.Text(
+                      ean,
+                      textAlign: pw.TextAlign.center,
+                      maxLines: 1,
+                      overflow: pw.TextOverflow.clip,
+                      style: pw.TextStyle(fontSize: codeSize),
+                    ),
+                  pw.Text(
+                    _pdfText(
+                      product.hasInternalBarcode
+                          ? internalBarcodeLabel(product.internalBarcode)
+                          : (ean ?? ''),
+                    ),
+                    textAlign: pw.TextAlign.center,
+                    maxLines: 1,
+                    overflow: pw.TextOverflow.clip,
+                    style: pw.TextStyle(fontSize: codeSize),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ],
