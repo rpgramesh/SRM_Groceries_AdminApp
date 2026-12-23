@@ -76,6 +76,7 @@ class _AdminShellState extends State<AdminShell> {
   String stockFilter = 'All';
   String loyaltySearch = '';
   String productCategory = 'All';
+  final Set<String> popularSelection = <String>{};
   String stockCategory = 'All';
 
   @override
@@ -869,6 +870,65 @@ class _AdminShellState extends State<AdminShell> {
               (value) => setState(() => productCategory = value),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                Text(
+                  'Popular groceries: '
+                  '${store.products.where((p) => p.isPopular).length} selected'
+                  '${popularSelection.isEmpty ? '' : ' - ${popularSelection.length} ticked'}',
+                  style: const TextStyle(fontWeight: FontWeight.w900, color: kGreen),
+                ),
+                OutlinedButton(
+                  onPressed: visible.isEmpty
+                      ? null
+                      : () => setState(() => popularSelection
+                          ..clear()
+                          ..addAll(visible.map((p) => p.id))),
+                  child: const Text('Select visible'),
+                ),
+                FilledButton.icon(
+                  onPressed: popularSelection.isEmpty
+                      ? null
+                      : () async {
+                          await store.setPopularProducts(
+                            Set<String>.from(popularSelection),
+                            popular: true,
+                          );
+                          if (mounted) {
+                            setState(() => popularSelection.clear());
+                          }
+                        },
+                  icon: const Icon(Icons.star, size: 18),
+                  label: const Text('Mark popular'),
+                ),
+                OutlinedButton(
+                  onPressed: popularSelection.isEmpty
+                      ? null
+                      : () async {
+                          await store.setPopularProducts(
+                            Set<String>.from(popularSelection),
+                            popular: false,
+                          );
+                          if (mounted) {
+                            setState(() => popularSelection.clear());
+                          }
+                        },
+                  child: const Text('Remove popular'),
+                ),
+                if (popularSelection.isNotEmpty)
+                  TextButton(
+                    onPressed: () =>
+                        setState(() => popularSelection.clear()),
+                    child: const Text('Clear ticks'),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: visible.isEmpty
                 ? EmptyState(
@@ -902,12 +962,43 @@ class _AdminShellState extends State<AdminShell> {
                             '${branchNamesLabel(product.branchIds)}'
                             '${product.hasInternalBarcode ? '\n${internalBarcodeLabel(product.internalBarcode)}' : '\nNo Kisaan barcode yet'}'
                             '${product.barcode != null ? ' - manufacturer ${product.barcode}' : ''}'
-                            '${product.isSample ? ' - Extracted, sample price' : ''}',
+                            '${product.isSample ? ' - Extracted, sample price' : ''}'
+                            '${product.isPopular ? '\n★ Popular #${product.popularRank}' : ''}'
+                            '${product.rating > 0 ? ' - ★ ${product.ratingLabel}' : ''}',
                           ),
                           isThreeLine: true,
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
+                              Checkbox(
+                                value: popularSelection.contains(product.id),
+                                activeColor: kGreen,
+                                visualDensity: VisualDensity.compact,
+                                onChanged: (value) => setState(() {
+                                  if (value == true) {
+                                    popularSelection.add(product.id);
+                                  } else {
+                                    popularSelection.remove(product.id);
+                                  }
+                                }),
+                              ),
+                              IconButton(
+                                tooltip: product.isPopular
+                                    ? 'Remove from Popular groceries'
+                                    : 'Add to Popular groceries',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                onPressed: () => store.setPopularProducts(
+                                  <String>{product.id},
+                                  popular: !product.isPopular,
+                                ),
+                                icon: Icon(
+                                  product.isPopular
+                                      ? Icons.star
+                                      : Icons.star_border,
+                                  color: kGold,
+                                ),
+                              ),
                               Switch(
                                 value: product.isAvailable,
                                 activeThumbColor: kGreen,
@@ -1004,6 +1095,22 @@ class _AdminShellState extends State<AdminShell> {
             ? kCategories.first
             : store.activeCategoryNames.first);
     var available = existing?.isAvailable ?? true;
+    var isPopular = existing?.isPopular ?? false;
+    final popularRank = TextEditingController(
+      text: existing == null || existing.popularRank >= 999
+          ? ''
+          : '${existing.popularRank}',
+    );
+    final rating = TextEditingController(
+      text: existing == null || existing.rating <= 0
+          ? ''
+          : existing.rating.toStringAsFixed(1),
+    );
+    final reviewCount = TextEditingController(
+      text: existing == null || existing.reviewCount <= 0
+          ? ''
+          : '${existing.reviewCount}',
+    );
     final formKey = GlobalKey<FormState>();
 
     final saved = await showModalBottomSheet<bool>(
@@ -1228,6 +1335,79 @@ class _AdminShellState extends State<AdminShell> {
                         ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
+                        title: const Text('Popular groceries'),
+                        subtitle: const Text(
+                          'Show in Customer Popular groceries. '
+                          'Lower rank shows first.',
+                        ),
+                        value: isPopular,
+                        activeThumbColor: kGreen,
+                        onChanged: (value) =>
+                            setSheetState(() => isPopular = value),
+                      ),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextFormField(
+                              controller: popularRank,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Popular rank (1 first)',
+                              ),
+                              validator: (value) {
+                                final text = (value ?? '').trim();
+                                if (text.isEmpty) return null;
+                                final rank = int.tryParse(text);
+                                return rank == null || rank < 1
+                                    ? 'Enter 1 or more'
+                                    : null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: rating,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Rating 0-5 (optional)',
+                              ),
+                              validator: (value) {
+                                final text = (value ?? '').trim();
+                                if (text.isEmpty) return null;
+                                final stars = double.tryParse(text);
+                                return stars == null || stars < 0 || stars > 5
+                                    ? 'Enter 0 to 5'
+                                    : null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: reviewCount,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Review count',
+                              ),
+                              validator: (value) {
+                                final text = (value ?? '').trim();
+                                if (text.isEmpty) return null;
+                                final count = int.tryParse(text);
+                                return count == null || count < 0
+                                    ? 'Enter 0 or more'
+                                    : null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
                         title: const Text('Available for sale'),
                         subtitle: const Text('Off means sold out in Customer app'),
                         value: available,
@@ -1279,9 +1459,14 @@ class _AdminShellState extends State<AdminShell> {
       isSample: existing?.isSample ?? false,
       emoji: emoji.text.trim().isEmpty ? '🛒' : emoji.text.trim(),
       imageUrl: imageUrl.text.trim().isEmpty ? null : imageUrl.text.trim(),
+      imageAsset: existing?.imageAsset,
       barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim(),
       internalBarcode: existing?.internalBarcode,
       costPrice: double.tryParse(costPrice.text.trim()),
+      isPopular: isPopular,
+      popularRank: int.tryParse(popularRank.text.trim()) ?? 999,
+      rating: (double.tryParse(rating.text.trim()) ?? 0).clamp(0, 5),
+      reviewCount: int.tryParse(reviewCount.text.trim()) ?? 0,
     );
     await store.saveProduct(product, isNew: isNew);
     // Keep stock history complete when stock is changed here instead

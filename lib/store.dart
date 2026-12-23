@@ -2325,6 +2325,46 @@ class AdminStore extends ChangeNotifier {
     });
   }
 
+  /// Bulk Admin Popular selection. Newly popular products keep an
+  /// existing rank, or receive the next ranks in selection order.
+  Future<void> setPopularProducts(
+    Set<String> productIds, {
+    required bool popular,
+  }) async {
+    if (productIds.isEmpty) return;
+    var nextRank = products
+            .where((p) => p.isPopular && p.popularRank < 999)
+            .fold<int>(0, (max, p) => p.popularRank > max ? p.popularRank : max) +
+        1;
+    final changed = <Product>[];
+    for (final product in products) {
+      if (!productIds.contains(product.id)) continue;
+      product.isPopular = popular;
+      if (popular && product.popularRank >= 999) {
+        product.popularRank = nextRank++;
+      }
+      changed.add(product);
+    }
+    notifyListeners();
+    await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      for (final product in changed) {
+        batch.set(
+          db.collection('products').doc(product.id),
+          <String, dynamic>{
+            'isPopular': product.isPopular,
+            'popularRank': product.popularRank,
+            'rating': product.rating,
+            'reviewCount': product.reviewCount,
+          },
+          SetOptions(merge: true),
+        );
+      }
+      await batch.commit();
+    });
+  }
+
   Future<void> deleteProduct(Product product) async {
     products.removeWhere((item) => item.id == product.id);
     notifyListeners();

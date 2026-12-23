@@ -404,4 +404,21 @@ void main() {
     expect(percentOffer.priceForProduct(product), 3);
     expect(percentOffer.priceLabel, '25% off');
   });
+
+  test('popular product fields round trip and sort by rank', () {
+    final second = Product(
+      id: 'p2', name: 'Second', category: 'Snacks & Biscuits',
+      unit: 'pack', price: 2, isPopular: true, popularRank: 2,
+      rating: 4.8, reviewCount: 20,
+    );
+    final first = Product.fromMap('p1', <String, dynamic>{
+      'name': 'First', 'category': 'Atta & Rice', 'unit': '10 kg',
+      'price': 10, 'isPopular': true, 'popularRank': 1,
+      'rating': 4.5, 'reviewCount': 12,
+    });
+    final sorted = <Product>[second, first]..sort(comparePopularProducts);
+    expect(sorted.first.id, 'p1');
+    expect(first.toMap()['isPopular'], isTrue);
+    expect(first.ratingLabel, '4.5 (12)');
+  });
 }

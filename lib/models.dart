@@ -410,6 +410,10 @@ class Product {
     this.barcode,
     this.internalBarcode,
     this.costPrice,
+    this.isPopular = false,
+    this.popularRank = 999,
+    this.rating = 0,
+    this.reviewCount = 0,
   })  : stockByBranch = stockByBranch ??
             <String, int>{'cobblebank': 20, 'delahey': 20},
         branchIds = branchIds ?? List<String>.from(kAllBranchIds);
@@ -463,6 +467,22 @@ class Product {
   /// figure; never shown to customers.
   double? costPrice;
 
+  /// Admin-selected for Customer "Popular groceries". This is a store
+  /// merchandising choice, not a claim based on sales or reviews.
+  bool isPopular;
+
+  /// Lower numbers show first in Popular groceries (1, 2, 3...).
+  int popularRank;
+
+  /// Optional product rating 0-5 and number of reviews. Zero means no
+  /// rating has been entered, so Customer shows no stars.
+  double rating;
+  int reviewCount;
+
+  String get ratingLabel => rating <= 0
+      ? ''
+      : '${rating.toStringAsFixed(1)} (${reviewCount})';
+
   int stockAt(String branchId) => stockByBranch[branchId] ?? 0;
 
   int get totalStock =>
@@ -505,6 +525,10 @@ class Product {
         'manufacturerBarcode': barcode,
         'internalBarcode': internalBarcode,
         'costPrice': costPrice,
+        'isPopular': isPopular,
+        'popularRank': popularRank,
+        'rating': rating,
+        'reviewCount': reviewCount,
       };
 
   factory Product.fromMap(String id, Map<String, dynamic> map) {
@@ -540,10 +564,23 @@ class Product {
       barcode: (map['manufacturerBarcode'] ?? map['barcode'])?.toString(),
       internalBarcode: map['internalBarcode']?.toString(),
       costPrice: (map['costPrice'] as num?)?.toDouble(),
+      isPopular: map['isPopular'] == true,
+      popularRank: (map['popularRank'] as num?)?.toInt() ?? 999,
+      rating: ((map['rating'] as num?)?.toDouble() ?? 0).clamp(0, 5),
+      reviewCount: (map['reviewCount'] as num?)?.toInt() ?? 0,
     );
   }
 
   Product copy() => Product.fromMap(id, toMap());
+}
+
+/// Admin Popular order: rank first, then rating, then name.
+int comparePopularProducts(Product a, Product b) {
+  final byRank = a.popularRank.compareTo(b.popularRank);
+  if (byRank != 0) return byRank;
+  final byRating = b.rating.compareTo(a.rating);
+  if (byRating != 0) return byRating;
+  return a.name.toLowerCase().compareTo(b.name.toLowerCase());
 }
 
 class OrderItem {
