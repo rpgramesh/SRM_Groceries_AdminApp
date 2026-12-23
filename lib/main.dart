@@ -12,6 +12,7 @@ import 'categories_page.dart';
 import 'firebase_options.dart';
 import 'import_page.dart';
 import 'models.dart';
+import 'offer_countdown.dart';
 import 'operations_page.dart';
 import 'payments_page.dart';
 import 'product_thumb.dart';
@@ -1775,7 +1776,10 @@ class _AdminShellState extends State<AdminShell> {
                 final firstOfferProduct =
                     offerProducts.isEmpty ? null : offerProducts.first;
                 return Card(
-                  child: ListTile(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      ListTile(
                     leading: ProductThumb(
                       product: firstOfferProduct,
                       imageUrl: offer.effectiveCustomImageUrl,
@@ -1794,8 +1798,9 @@ class _AdminShellState extends State<AdminShell> {
                       '${offer.priceLabel.isEmpty ? '' : '\nOffer price: ${offer.priceLabel}'}'
                       '\n${branchNamesLabel(offer.branchIds)}'
                       ' - ${offer.scheduleStatusLabel}'
-                      ' - ${offer.windowLabel}'
-                      '${offer.isSample ? ' - Extracted/sample' : ''}',
+                      '\n${offer.startLabel}'
+                      '\n${offer.endLabel}'
+                      '${offer.isSample ? '\nExtracted/sample' : ''}',
                     ),
                     isThreeLine: true,
                     trailing: Row(
@@ -1825,6 +1830,17 @@ class _AdminShellState extends State<AdminShell> {
                         ),
                       ],
                     ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: OfferCountdown(
+                          offer: offer,
+                          onBoundary: () {
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 );
               },
@@ -2201,8 +2217,8 @@ class _AdminShellState extends State<AdminShell> {
                           fontWeight: FontWeight.w900, color: kGreen),
                     ),
                     const Text(
-                      'Offer shows only inside this window when active. '
-                      'End date is inclusive.',
+                      'Set exact start and end date/time. Customer sees '
+                      'the end time with a live countdown timer.',
                       style: TextStyle(color: kMuted, fontSize: 12),
                     ),
                     const SizedBox(height: 8),
@@ -2221,8 +2237,21 @@ class _AdminShellState extends State<AdminShell> {
                                   .add(const Duration(days: 365 * 2)),
                             );
                             if (picked != null) {
+                              if (!context.mounted) return;
+                              final time = await showTimePicker(
+                                context: context,
+                                initialTime: startsAt == null
+                                    ? const TimeOfDay(hour: 9, minute: 0)
+                                    : TimeOfDay.fromDateTime(startsAt!),
+                              );
                               setSheetState(() {
-                                startsAt = picked;
+                                startsAt = DateTime(
+                                  picked.year,
+                                  picked.month,
+                                  picked.day,
+                                  time?.hour ?? startsAt?.hour ?? 9,
+                                  time?.minute ?? startsAt?.minute ?? 0,
+                                );
                                 scheduleError = null;
                               });
                             }
@@ -2230,8 +2259,8 @@ class _AdminShellState extends State<AdminShell> {
                           icon: const Icon(Icons.calendar_month_outlined,
                               size: 16),
                           label: Text(startsAt == null
-                              ? 'Start date: none'
-                              : 'Starts ${startsAt!.day}/${startsAt!.month}/${startsAt!.year}'),
+                              ? 'Start date/time: none'
+                              : 'Starts ${Offer.dateTimeLabel(startsAt!)}'),
                         ),
                         if (startsAt != null)
                           TextButton(
@@ -2252,8 +2281,23 @@ class _AdminShellState extends State<AdminShell> {
                                   .add(const Duration(days: 365 * 2)),
                             );
                             if (picked != null) {
+                              if (!context.mounted) return;
+                              final time = await showTimePicker(
+                                context: context,
+                                initialTime: endsAt == null ||
+                                        (endsAt!.hour == 0 &&
+                                            endsAt!.minute == 0)
+                                    ? const TimeOfDay(hour: 23, minute: 59)
+                                    : TimeOfDay.fromDateTime(endsAt!),
+                              );
                               setSheetState(() {
-                                endsAt = picked;
+                                endsAt = DateTime(
+                                  picked.year,
+                                  picked.month,
+                                  picked.day,
+                                  time?.hour ?? 23,
+                                  time?.minute ?? 59,
+                                );
                                 scheduleError = null;
                               });
                             }
@@ -2261,8 +2305,8 @@ class _AdminShellState extends State<AdminShell> {
                           icon: const Icon(Icons.event_busy_outlined,
                               size: 16),
                           label: Text(endsAt == null
-                              ? 'End date: none'
-                              : 'Ends ${endsAt!.day}/${endsAt!.month}/${endsAt!.year}'),
+                              ? 'End date/time: none'
+                              : 'Ends ${Offer.dateTimeLabel(endsAt!.hour == 0 && endsAt!.minute == 0 ? DateTime(endsAt!.year, endsAt!.month, endsAt!.day, 23, 59, 59) : endsAt!)}'),
                         ),
                         if (endsAt != null)
                           TextButton(
@@ -2271,6 +2315,17 @@ class _AdminShellState extends State<AdminShell> {
                             child: const Text('Clear end'),
                           ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    OfferCountdown(
+                      offer: Offer(
+                        id: existing?.id ?? 'preview',
+                        title: title.text,
+                        detail: detail.text,
+                        isActive: active,
+                        startsAt: startsAt,
+                        endsAt: endsAt,
+                      ),
                     ),
                     if (scheduleError != null)
                       Padding(
@@ -2288,11 +2343,17 @@ class _AdminShellState extends State<AdminShell> {
                       width: double.infinity,
                       child: FilledButton(
                         onPressed: () {
+                          final effectiveEnd = endsAt == null
+                              ? null
+                              : endsAt!.hour == 0 && endsAt!.minute == 0
+                                  ? DateTime(endsAt!.year, endsAt!.month,
+                                      endsAt!.day, 23, 59, 59)
+                                  : endsAt;
                           if (startsAt != null &&
-                              endsAt != null &&
-                              endsAt!.isBefore(startsAt!)) {
+                              effectiveEnd != null &&
+                              !effectiveEnd.isAfter(startsAt!)) {
                             setSheetState(() => scheduleError =
-                                'End date must be on or after start date.');
+                                'End date/time must be after start date/time.');
                             return;
                           }
                           if ((formKey.currentState?.validate() ?? false) &&

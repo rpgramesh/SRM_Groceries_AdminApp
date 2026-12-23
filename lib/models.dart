@@ -956,8 +956,9 @@ class Offer {
   bool isActive;
   final bool isSample;
 
-  /// Optional scheduling window (v27). Null = no start/end limit.
-  /// [endsAt] is inclusive: the offer runs through that day.
+  /// Optional scheduling window. Null = no start/end limit.
+  /// Admin can set exact start/end times; legacy date-only ends
+  /// (midnight) run through 11:59:59 PM that day.
   DateTime? startsAt;
   DateTime? endsAt;
 
@@ -1022,39 +1023,98 @@ class Offer {
     return null;
   }
 
-  bool get inWindow {
-    final now = DateTime.now();
-    if (startsAt != null && now.isBefore(startsAt!)) return false;
-    if (endsAt != null) {
-      final endOfDay =
-          DateTime(endsAt!.year, endsAt!.month, endsAt!.day, 23, 59, 59);
-      if (now.isAfter(endOfDay)) return false;
+  /// Exact end moment. Legacy offers saved with a date only
+  /// (midnight) remain inclusive through 11:59:59 PM that day.
+  DateTime? get effectiveEndsAt {
+    final end = endsAt;
+    if (end == null) return null;
+    if (end.hour == 0 && end.minute == 0 && end.second == 0) {
+      return DateTime(end.year, end.month, end.day, 23, 59, 59);
     }
+    return end;
+  }
+
+  bool inWindowAt(DateTime now) {
+    if (startsAt != null && now.isBefore(startsAt!)) return false;
+    final end = effectiveEndsAt;
+    if (end != null && now.isAfter(end)) return false;
     return true;
   }
 
+  bool get inWindow => inWindowAt(DateTime.now());
+
   /// Live for customers: switched on, at this branch, inside window.
-  bool activeAt(String branchId) =>
-      isActive && branchIds.contains(branchId) && inWindow;
+  bool activeAt(String branchId, [DateTime? now]) =>
+      isActive && branchIds.contains(branchId) && inWindowAt(now ?? DateTime.now());
+
+  bool scheduledAt(String branchId, [DateTime? now]) {
+    final at = now ?? DateTime.now();
+    return isActive &&
+        branchIds.contains(branchId) &&
+        startsAt != null &&
+        at.isBefore(startsAt!) &&
+        (effectiveEndsAt == null || !at.isAfter(effectiveEndsAt!));
+  }
+
+  static String dateTimeLabel(DateTime value) {
+    const months = <String>[
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final hour12 = value.hour % 12 == 0 ? 12 : value.hour % 12;
+    final minute = value.minute.toString().padLeft(2, '0');
+    final suffix = value.hour < 12 ? 'AM' : 'PM';
+    return '${value.day} ${months[value.month - 1]} ${value.year}, '
+        '$hour12:$minute $suffix';
+  }
+
+  String get startLabel => startsAt == null
+      ? 'Start: no start time set'
+      : 'Starts ${dateTimeLabel(startsAt!)}';
+
+  String get endLabel => effectiveEndsAt == null
+      ? 'End: no end time set'
+      : 'Ends ${dateTimeLabel(effectiveEndsAt!)}';
 
   String get windowLabel {
-    String fmt(DateTime date) =>
-        '${date.day}/${date.month}/${date.year}';
-    if (startsAt == null && endsAt == null) return 'No date limit';
-    if (startsAt != null && endsAt != null) {
-      return '${fmt(startsAt!)} - ${fmt(endsAt!)}';
+    if (startsAt == null && effectiveEndsAt == null) {
+      return 'No date/time limit';
     }
-    if (startsAt != null) return 'From ${fmt(startsAt!)}';
-    return 'Until ${fmt(endsAt!)}';
+    if (startsAt != null && effectiveEndsAt != null) {
+      return '$startLabel - $endLabel';
+    }
+    return startsAt != null ? startLabel : endLabel;
   }
 
-  String get scheduleStatusLabel {
+  static String countdownDurationLabel(Duration duration) {
+    final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
+    final days = totalSeconds ~/ Duration.secondsPerDay;
+    final hours = (totalSeconds % Duration.secondsPerDay) ~/ Duration.secondsPerHour;
+    final minutes = (totalSeconds % Duration.secondsPerHour) ~/ Duration.secondsPerMinute;
+    final seconds = totalSeconds % Duration.secondsPerMinute;
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${days}d ${two(hours)}h ${two(minutes)}m ${two(seconds)}s';
+  }
+
+  String countdownLabelAt(DateTime now) {
+    if (!isActive) return 'Offer off';
+    if (startsAt != null && now.isBefore(startsAt!)) {
+      return 'Starts in ${countdownDurationLabel(startsAt!.difference(now))}';
+    }
+    final end = effectiveEndsAt;
+    if (end == null) return 'No end time set';
+    if (now.isAfter(end)) return 'Ended';
+    return 'Ends in ${countdownDurationLabel(end.difference(now))}';
+  }
+
+  String scheduleStatusLabelAt(DateTime now) {
     if (!isActive) return 'Off';
-    final now = DateTime.now();
     if (startsAt != null && now.isBefore(startsAt!)) return 'Scheduled';
-    if (!inWindow) return 'Ended';
+    if (!inWindowAt(now)) return 'Ended';
     return 'Live';
   }
+
+  String get scheduleStatusLabel => scheduleStatusLabelAt(DateTime.now());
 
   Map<String, dynamic> toMap() => <String, dynamic>{
         'title': title,

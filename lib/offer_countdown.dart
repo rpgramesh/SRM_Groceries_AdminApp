@@ -1,0 +1,87 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'app_theme.dart';
+import 'models.dart';
+
+/// Live offer schedule line. Updates every second so customers and
+/// Admin see the exact end time and remaining time without refresh.
+class OfferCountdown extends StatefulWidget {
+  const OfferCountdown({super.key, required this.offer, this.onBoundary});
+
+  final Offer offer;
+  final VoidCallback? onBoundary;
+
+  @override
+  State<OfferCountdown> createState() => _OfferCountdownState();
+}
+
+class _OfferCountdownState extends State<OfferCountdown> {
+  Timer? _timer;
+  DateTime _now = DateTime.now();
+  String _lastStatus = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _lastStatus = widget.offer.scheduleStatusLabelAt(_now);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final now = DateTime.now();
+      final status = widget.offer.scheduleStatusLabelAt(now);
+      setState(() => _now = now);
+      if (status != _lastStatus) {
+        _lastStatus = status;
+        widget.onBoundary?.call();
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(OfferCountdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _lastStatus = widget.offer.scheduleStatusLabelAt(_now);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final offer = widget.offer;
+    final status = offer.scheduleStatusLabelAt(_now);
+    final scheduled = status == 'Scheduled';
+    final ended = status == 'Ended' || status == 'Off';
+    final when = scheduled ? offer.startLabel : offer.endLabel;
+    final color = ended ? const Color(0xFFB3261E) : kGreen;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.timer_outlined, size: 17, color: color),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              '$when  |  ${offer.countdownLabelAt(_now)}',
+              style: TextStyle(
+                color: color,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

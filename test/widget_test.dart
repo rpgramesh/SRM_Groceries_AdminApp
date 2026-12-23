@@ -330,6 +330,34 @@ void main() {
     expect(roundTrip.endsAt, isNotNull);
   });
 
+
+  test('offer end time countdown and legacy date-only end', () {
+    final now = DateTime(2026, 12, 23, 20, 0, 0);
+    final offer = Offer(
+      id: 'timer',
+      title: 'Timer',
+      detail: '',
+      endsAt: now.add(const Duration(days: 2, hours: 3, minutes: 4, seconds: 5)),
+    );
+    expect(offer.countdownLabelAt(now), 'Ends in 2d 03h 04m 05s');
+    expect(offer.endLabel, contains('11:04 PM'));
+    final scheduled = Offer(
+      id: 'scheduled',
+      title: 'Scheduled',
+      detail: '',
+      startsAt: now.add(const Duration(hours: 1, minutes: 2, seconds: 3)),
+    );
+    expect(scheduled.countdownLabelAt(now), 'Starts in 0d 01h 02m 03s');
+    final legacy = Offer(
+      id: 'legacy',
+      title: 'Legacy',
+      detail: '',
+      endsAt: DateTime(2026, 12, 23),
+    );
+    expect(legacy.effectiveEndsAt, DateTime(2026, 12, 23, 23, 59, 59));
+    expect(legacy.activeAt('cobblebank', now), isTrue);
+  });
+
   test('offer selected products image and price round trip', () {
     final product = Product(
       id: 'p1',
