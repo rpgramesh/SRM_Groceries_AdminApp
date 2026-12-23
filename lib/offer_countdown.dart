@@ -5,20 +5,23 @@ import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'models.dart';
 
-/// Live offer end-time line. Updates every second so customers and
-/// Admin see the exact end time and remaining time without refresh.
-/// Start time is intentionally never shown here.
+/// Live offer countdown line. Updates every second without refresh.
+/// Customer passes showExactEndTime false, so only the remaining time
+/// is shown. Admin keeps the exact end date/time. Start time is
+/// intentionally never shown here.
 class OfferCountdown extends StatefulWidget {
   const OfferCountdown({
     super.key,
     required this.offer,
     this.onBoundary,
     this.compact = false,
+    this.showExactEndTime = true,
   });
 
   final Offer offer;
   final VoidCallback? onBoundary;
   final bool compact;
+  final bool showExactEndTime;
 
   @override
   State<OfferCountdown> createState() => _OfferCountdownState();
@@ -82,10 +85,12 @@ class _OfferCountdownState extends State<OfferCountdown> {
           SizedBox(width: widget.compact ? 4 : 6),
           Flexible(
             child: Text(
-              widget.compact
-                  ? '$when\n${offer.countdownLabelAt(_now)}'
-                  : '$when  |  ${offer.countdownLabelAt(_now)}',
-              maxLines: widget.compact ? 3 : 1,
+              !widget.showExactEndTime
+                  ? offer.countdownLabelAt(_now)
+                  : widget.compact
+                      ? '$when\n${offer.countdownLabelAt(_now)}'
+                      : '$when  |  ${offer.countdownLabelAt(_now)}',
+              maxLines: widget.showExactEndTime && widget.compact ? 3 : 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: color,
