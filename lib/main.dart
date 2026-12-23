@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account_avatar.dart';
 import 'app_theme.dart';
@@ -80,6 +81,24 @@ class _AdminShellState extends State<AdminShell> {
   String stockCategory = 'All';
 
   @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      final saved = prefs.getInt('kisaan_admin_tab') ?? 0;
+      if (mounted && saved >= 0 && saved <= 8 && saved != tab) {
+        setState(() => tab = saved);
+      }
+    }, onError: (Object _) {});
+  }
+
+  void _selectTab(int index) {
+    setState(() => tab = index);
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setInt('kisaan_admin_tab', index))
+        .catchError((Object _) => false);
+  }
+
+  @override
   void dispose() {
     store.dispose();
     super.dispose();
@@ -90,6 +109,22 @@ class _AdminShellState extends State<AdminShell> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
+        if (store.authRestoring && !store.hasAccess) {
+          return const Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  KisaanLogo(),
+                  SizedBox(height: 16),
+                  CircularProgressIndicator(),
+                  SizedBox(height: 12),
+                  Text('Restoring your session...'),
+                ],
+              ),
+            ),
+          );
+        }
         if (!store.hasAccess) return AdminSignInPage(store: store);
         final pages = <Widget>[
           _dashboardPage(),
@@ -138,7 +173,7 @@ class _AdminShellState extends State<AdminShell> {
                 padding: const EdgeInsets.only(right: 4),
                 child: InkWell(
                   customBorder: const CircleBorder(),
-                  onTap: () => setState(() => tab = 8),
+                  onTap: () => _selectTab(8),
                   child: Tooltip(
                     message:
                         '${store.accountName} - ${store.staffRole ?? 'staff'}',
@@ -182,7 +217,7 @@ class _AdminShellState extends State<AdminShell> {
           ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: tab,
-            onDestinationSelected: (index) => setState(() => tab = index),
+            onDestinationSelected: _selectTab,
             destinations: <NavigationDestination>[
               const NavigationDestination(
                 icon: Icon(Icons.dashboard_outlined),

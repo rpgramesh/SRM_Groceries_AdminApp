@@ -36,6 +36,7 @@ class AdminStore extends ChangeNotifier {
       _seedSampleOperations();
     }
     _loadPaymentProviderSettings();
+    _restoreSession();
     if (kFirebaseConfigured) {
       _startFirestore();
     }
@@ -881,6 +882,14 @@ class AdminStore extends ChangeNotifier {
   StoreSettings settingsFor(String branchId) =>
       settingsByBranch[branchId] ?? StoreSettings.forBranch(branchId);
   bool enteredSampleMode = false;
+
+  /// True until Firebase Auth has reported the restored web session
+  /// and the staff role check has finished. The shell shows a
+  /// restoring screen (never the login page) while this is true, so
+  /// a hot restart / page refresh keeps a signed-in manager on Home.
+  bool authRestoring = kFirebaseConfigured;
+  String? _authUid;
+  bool _disposed = false;
   String? staffRole;
   String? staffName;
   String? staffEmail;
@@ -1058,7 +1067,157 @@ class AdminStore extends ChangeNotifier {
 
   bool get hasAccess {
     if (!kFirebaseConfigured) return enteredSampleMode;
-    return user != null && staffRole != null;
+    final current = user;
+    return current != null &&
+        staffRole != null &&
+        (_authUid == null || _authUid == current.uid);
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  static const String _staffCacheKey = 'kisaan_admin_staff_cache';
+  static const String _sampleModeKey = 'kisaan_admin_sample_mode';
+
+  String _providerForUser(User authUser) {
+    final providers =
+        authUser.providerData.map((info) => info.providerId).toList();
+    if (providers.contains('google.com')) return 'google';
+    if (providers.contains('facebook.com')) return 'facebook';
+    if (providers.contains('password')) return 'email';
+    return authProviderLabel == 'sample' ? 'google' : authProviderLabel;
+  }
+
+  Future<void> _cacheStaffProfile(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _staffCacheKey,
+        jsonEncode(<String, dynamic>{
+          'uid': uid,
+          'role': staffRole,
+          'name': staffName,
+          'email': staffEmail,
+          'branchIds': staffBranchIds,
+          'active': staffActive,
+          'provider': authProviderLabel,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _clearStaffCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_staffCacheKey);
+    } catch (_) {}
+  }
+
+  /// Apply the last verified staff profile for this exact uid so Home
+  /// shows immediately after hot restart. Firestore still re-checks
+  /// the role right after; an invalid/removed role signs out.
+  Future<bool> _applyCachedStaffProfile(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_staffCacheKey);
+      if (raw == null || raw.isEmpty) return false;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return false;
+      final cache = Map<String, dynamic>.from(decoded);
+      final role = cache['role']?.toString();
+      if (cache['uid']?.toString() != uid ||
+          (role != 'manager' && role != 'staff')) {
+        return false;
+      }
+      staffRole = role;
+      staffName = cache['name']?.toString();
+      staffEmail = cache['email']?.toString();
+      final branches = cache['branchIds'];
+      staffBranchIds = branches is List
+          ? branches.map((value) => value.toString()).toList()
+          : <String>[];
+      staffActive = cache['active'] is bool ? cache['active'] as bool : null;
+      authProviderLabel = cache['provider']?.toString() ?? 'google';
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _clearStaffFields() {
+    staffRole = null;
+    staffName = null;
+    staffEmail = null;
+    staffBranchIds = <String>[];
+    staffActive = null;
+  }
+
+  /// Restore the persisted Firebase session on startup / hot restart.
+  /// authStateChanges first event is definitive: a user means the
+  /// browser session survived, null means really signed out. Until
+  /// that first event (and the staff check) authRestoring stays true
+  /// and the shell must not show the login page.
+  void _restoreSession() {
+    if (!kFirebaseConfigured) {
+      authRestoring = false;
+      SharedPreferences.getInstance().then((prefs) {
+        if (prefs.getBool(_sampleModeKey) == true && !_disposed) {
+          enterSampleMode();
+        }
+      }, onError: (Object _) {});
+      return;
+    }
+    try {
+      _subs.add(
+        FirebaseAuth.instance.authStateChanges().listen(
+          (authUser) async {
+            if (authUser == null) {
+              _authUid = null;
+              if (!enteredSampleMode) _clearStaffFields();
+              authRestoring = false;
+              checkingAccess = false;
+              notifyListeners();
+              return;
+            }
+            final sameUser = _authUid == authUser.uid && staffRole != null;
+            _authUid = authUser.uid;
+            enteredSampleMode = false;
+            if (sameUser) {
+              authRestoring = false;
+              notifyListeners();
+              return;
+            }
+            checkingAccess = true;
+            notifyListeners();
+            await _applyCachedStaffProfile(authUser.uid);
+            final error = await _checkStaffRole(
+              _providerForUser(authUser),
+              restored: true,
+            );
+            if (error != null && staffRole != null) {
+              // Transient Firestore failure with a verified cache:
+              // stay on Home, surface the error, retry next restart.
+              lastError = error;
+            }
+            checkingAccess = false;
+            authRestoring = false;
+            notifyListeners();
+          },
+          onError: (Object error) {
+            authRestoring = false;
+            checkingAccess = false;
+            lastError = 'Session restore failed: $error';
+            notifyListeners();
+          },
+        ),
+      );
+    } catch (error) {
+      authRestoring = false;
+      lastError = 'Session restore failed: $error';
+    }
   }
 
   /// Branch filter helpers. branchFilter is 'all', 'cobblebank' or
@@ -1184,6 +1343,10 @@ class AdminStore extends ChangeNotifier {
 
   void enterSampleMode() {
     enteredSampleMode = true;
+    authRestoring = false;
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setBool(_sampleModeKey, true))
+        .catchError((Object _) => false);
     staffRole = 'manager';
     staffName = 'Sample manager';
     staffEmail = 'Sample mode';
@@ -1219,19 +1382,31 @@ class AdminStore extends ChangeNotifier {
 
   /// Staff role check shared by Google/Facebook/email. Nobody gets
   /// Admin access without staff/{uid} role manager or staff.
-  Future<String?> _checkStaffRole(String provider) async {
+  Future<String?> _checkStaffRole(String provider,
+      {bool restored = false}) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return 'Sign-in failed. Try again.';
-    final staffDoc =
-        await FirebaseFirestore.instance.collection('staff').doc(uid).get();
-    final data = staffDoc.data();
+    Map<String, dynamic>? data;
+    try {
+      final staffDoc =
+          await FirebaseFirestore.instance.collection('staff').doc(uid).get();
+      data = staffDoc.data();
+    } catch (error) {
+      // Do not sign out on a transient read failure during restore;
+      // the cached verified profile (if any) keeps Home usable.
+      if (restored && staffRole != null) {
+        return 'Staff check could not refresh: $error';
+      }
+      return 'Staff check failed: $error';
+    }
     final role = data?['role']?.toString();
-    if (role != 'manager' && role != 'staff') {
-      staffRole = null;
-      staffName = null;
-      staffEmail = null;
-      staffBranchIds = <String>[];
-      staffActive = null;
+    final activeRaw = data?['active'];
+    final inactive = activeRaw == false ||
+        activeRaw?.toString().toLowerCase() == 'false';
+    if (role != 'manager' && role != 'staff' || inactive) {
+      _clearStaffFields();
+      _authUid = null;
+      await _clearStaffCache();
       await FirebaseAuth.instance.signOut();
       return 'No staff access for this account. Ask the manager to '
           'create staff/$uid with role manager or staff in Firestore.';
@@ -1252,6 +1427,9 @@ class AdminStore extends ChangeNotifier {
                 ? false
                 : null;
     authProviderLabel = provider;
+    _authUid = uid;
+    authRestoring = false;
+    await _cacheStaffProfile(uid);
     notifyListeners();
     // Promo stream may have loaded before sign-in finished.
     maybeAutoRepairDefaultPromos();
@@ -1354,12 +1532,15 @@ class AdminStore extends ChangeNotifier {
 
   Future<void> signOut() async {
     enteredSampleMode = false;
-    staffRole = null;
-    staffName = null;
-    staffEmail = null;
-    staffBranchIds = <String>[];
-    staffActive = null;
+    authRestoring = false;
+    _authUid = null;
+    _clearStaffFields();
     authProviderLabel = 'sample';
+    await _clearStaffCache();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_sampleModeKey);
+    } catch (_) {}
     if (kFirebaseConfigured) {
       try {
         if (!kIsWeb && googleSignInSupported) {
@@ -3073,6 +3254,7 @@ class AdminStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     for (final sub in _subs) {
       sub.cancel();
     }
@@ -3088,6 +3270,11 @@ Future<void> initFirebaseIfConfigured() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    if (kIsWeb) {
+      // Keep the staff session in browser local storage so hot
+      // restart / refresh restores Home instead of the login page.
+      await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+    }
   } catch (_) {
     // App continues in sample/local mode; fix config and restart.
   }
