@@ -535,8 +535,11 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 SizedBox(
-                  width: small ? 78 : 96,
-                  child: Row(
+                  width: small ? 72 : 92,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topLeft,
+                    child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Padding(
@@ -571,9 +574,10 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                         ),
                       ),
                     ],
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -583,7 +587,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: small ? 14 : 16,
+                          fontSize: small ? 12 : 15,
                           height: 1.1,
                           fontWeight: FontWeight.w700,
                           color: const Color(0xFF344054),
@@ -595,7 +599,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: small ? 13 : 15,
+                          fontSize: small ? 11 : 14,
                           color: const Color(0xFF344054),
                         ),
                       ),
@@ -611,9 +615,9 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
                 SizedBox(
-                  width: small ? 58 : 72,
+                  width: small ? 54 : 68,
                   child: Column(
                     children: <Widget>[
                       Ean13Barcode(
@@ -625,6 +629,8 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                         Text(
                           internalBarcodeLabel(product.internalBarcode),
                           textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 7.5,
                             color: Colors.black87,
@@ -639,23 +645,32 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
           Row(
             children: <Widget>[
               if (unitPrice.isNotEmpty)
-                Container(
+                Flexible(
+                  child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   color: const Color(0xFF344054),
                   child: Text(
                     unitPrice,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: small ? 12 : 14,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
+                  ),
                 ),
-              const Spacer(),
-              Text(
-                _size == 'a4' ? 'A4 shelf label' : '$_size mm shelf label',
-                style: const TextStyle(fontSize: 8, color: Colors.black45),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  _size == 'a4' ? 'A4 shelf label' : '$_size mm shelf label',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 8, color: Colors.black45),
+                ),
               ),
             ],
           ),

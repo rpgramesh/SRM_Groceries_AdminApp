@@ -149,7 +149,8 @@ pw.Widget _pdfLabel(
   final ean = toEan13(product.labelBarcode);
   final unitPrice =
       unitPriceLabel(product.price, product.unit, name: product.name);
-  final barcodeWidthMm = widthMm * 0.30;
+  final barcodeWidthMm = widthMm * 0.27;
+  final priceWidthMm = widthMm * 0.34;
   const ink = PdfColor.fromInt(0xFF344054);
   return pw.Container(
     width: widthMm * PdfPageFormat.mm,
@@ -168,7 +169,12 @@ pw.Widget _pdfLabel(
           child: pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: <pw.Widget>[
-              pw.Row(
+              pw.SizedBox(
+                width: priceWidthMm * PdfPageFormat.mm,
+                child: pw.FittedBox(
+                  fit: pw.BoxFit.scaleDown,
+                  alignment: pw.Alignment.topLeft,
+                  child: pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: <pw.Widget>[
                   pw.Padding(
@@ -202,8 +208,10 @@ pw.Widget _pdfLabel(
                     ),
                   ),
                 ],
+                  ),
+                ),
               ),
-              pw.SizedBox(width: 1.5 * PdfPageFormat.mm),
+              pw.SizedBox(width: 1 * PdfPageFormat.mm),
               pw.Expanded(
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -273,6 +281,8 @@ pw.Widget _pdfLabel(
                             : (ean ?? ''),
                       ),
                       textAlign: pw.TextAlign.center,
+                      maxLines: 1,
+                      overflow: pw.TextOverflow.clip,
                       style: pw.TextStyle(fontSize: codeSize),
                     ),
                   ],
@@ -284,7 +294,8 @@ pw.Widget _pdfLabel(
         pw.Row(
           children: <pw.Widget>[
             if (unitPrice.isNotEmpty)
-              pw.Container(
+              pw.Flexible(
+                child: pw.Container(
                 padding: const pw.EdgeInsets.symmetric(
                   horizontal: 1.5 * PdfPageFormat.mm,
                   vertical: 0.6 * PdfPageFormat.mm,
@@ -292,11 +303,14 @@ pw.Widget _pdfLabel(
                 color: ink,
                 child: pw.Text(
                   _pdfText(unitPrice),
+                  maxLines: 1,
+                  overflow: pw.TextOverflow.clip,
                   style: pw.TextStyle(
                     color: PdfColors.white,
                     fontSize: detailSize + 1.5,
                     fontWeight: pw.FontWeight.bold,
                   ),
+                ),
                 ),
               ),
           ],
