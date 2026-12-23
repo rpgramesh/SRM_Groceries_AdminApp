@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'account_avatar.dart';
 import 'app_theme.dart';
@@ -633,6 +634,8 @@ class _AdminShellState extends State<AdminShell> {
                               style: const TextStyle(
                                   color: kMuted, fontWeight: FontWeight.w700),
                             ),
+                            const SizedBox(height: 8),
+                            _customerContactActions(order),
                             Text(
                               'Placed ${DateFormat('d MMM h:mm a').format(order.createdAt)} - ${order.paymentMethod} - ${order.paymentStatusLabel}',
                               style: const TextStyle(color: kMuted),
@@ -726,6 +729,76 @@ class _AdminShellState extends State<AdminShell> {
                     );
                   },
                 ),
+        ),
+      ],
+    );
+  }
+
+
+  String _phoneDigits(String phone) =>
+      phone.replaceAll(RegExp(r'[^0-9+]'), '');
+
+  String _internationalPhone(String phone) {
+    var digits = _phoneDigits(phone);
+    if (digits.startsWith('+')) digits = digits.substring(1);
+    if (digits.startsWith('0')) digits = '61${digits.substring(1)}';
+    return digits;
+  }
+
+  Future<void> _launchCustomerLink(Uri uri, String label) async {
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open $label on this device.')),
+      );
+    }
+  }
+
+  Widget _customerContactActions(ShopOrder order) {
+    final phone = order.customerPhone.trim();
+    if (phone.isEmpty) {
+      return const Text(
+        'Customer phone not provided - cannot call about substitutions.',
+        style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700),
+      );
+    }
+    final international = _internationalPhone(phone);
+    final message = Uri.encodeComponent(
+      'Hello ${order.customerName}, this is Kisaan Foods ${order.branchName} '
+      'about pickup order ${order.pickupCode}. We have a question while '
+      'picking your order. Your substitution preference is '
+      '${substitutionPreferenceLabel(order.substitutionPreference)}.',
+    );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: <Widget>[
+        FilledButton.icon(
+          onPressed: () => _launchCustomerLink(
+            Uri(scheme: 'tel', path: '+$international'),
+            'phone dialler',
+          ),
+          icon: const Icon(Icons.call, size: 18),
+          label: const Text('Call customer'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _launchCustomerLink(
+            Uri.parse('https://wa.me/$international?text=$message'),
+            'WhatsApp',
+          ),
+          icon: const Icon(Icons.chat_outlined, size: 18),
+          label: const Text('WhatsApp'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: phone));
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Customer phone copied.')),
+            );
+          },
+          icon: const Icon(Icons.copy_outlined, size: 18),
+          label: const Text('Copy number'),
         ),
       ],
     );

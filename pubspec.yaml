@@ -1,7 +1,7 @@
 name: kisaan_foods_admin
 description: Kisaan Foods admin app for Cobblebank and Delahey branches.
 publish_to: 'none'
-version: 1.21.12+53
+version: 1.21.13+54
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -16,6 +16,7 @@ dependencies:
   google_sign_in: ^6.1.6
   shared_preferences: ^2.2.2
   intl: ^0.20.2
+  url_launcher: ^6.3.1
   # Bill + barcode scan import (Admin only). mobile_scanner runs on
   # web + mobile + macOS (not Windows: USB scanner keyboard wedge is
   # the Windows POS path); image_picker picks the bill photo file;
