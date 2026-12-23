@@ -1835,6 +1835,7 @@ class _AdminShellState extends State<AdminShell> {
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                         child: OfferCountdown(
                           offer: offer,
+                          compact: true,
                           onBoundary: () {
                             if (mounted) setState(() {});
                           },
@@ -1964,7 +1965,7 @@ class _AdminShellState extends State<AdminShell> {
                             existing?.imageAsset,
                       ),
                       product: firstSelectedProduct,
-                      height: 132,
+                      height: 96,
                       compactFallback: true,
                       onStatus: (url, loaded) {
                         if (previewCheckedUrl != url ||

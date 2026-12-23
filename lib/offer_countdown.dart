@@ -8,10 +8,16 @@ import 'models.dart';
 /// Live offer schedule line. Updates every second so customers and
 /// Admin see the exact end time and remaining time without refresh.
 class OfferCountdown extends StatefulWidget {
-  const OfferCountdown({super.key, required this.offer, this.onBoundary});
+  const OfferCountdown({
+    super.key,
+    required this.offer,
+    this.onBoundary,
+    this.compact = false,
+  });
 
   final Offer offer;
   final VoidCallback? onBoundary;
+  final bool compact;
 
   @override
   State<OfferCountdown> createState() => _OfferCountdownState();
@@ -59,7 +65,10 @@ class _OfferCountdownState extends State<OfferCountdown> {
     final when = scheduled ? offer.startLabel : offer.endLabel;
     final color = ended ? const Color(0xFFB3261E) : kGreen;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.compact ? 7 : 9,
+        vertical: widget.compact ? 3 : 7,
+      ),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(12),
@@ -68,14 +77,18 @@ class _OfferCountdownState extends State<OfferCountdown> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(Icons.timer_outlined, size: 17, color: color),
-          const SizedBox(width: 6),
+          Icon(Icons.timer_outlined,
+              size: widget.compact ? 14 : 17, color: color),
+          SizedBox(width: widget.compact ? 4 : 6),
           Flexible(
             child: Text(
               '$when  |  ${offer.countdownLabelAt(_now)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: color,
-                fontSize: 12.5,
+                fontSize: widget.compact ? 11 : 12.5,
+                height: 1.05,
                 fontWeight: FontWeight.w900,
               ),
             ),
