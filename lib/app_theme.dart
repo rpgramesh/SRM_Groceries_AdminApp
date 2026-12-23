@@ -14,6 +14,11 @@ ThemeData kisaanTheme() {
     useMaterial3: true,
     visualDensity: VisualDensity.compact,
     scaffoldBackgroundColor: kCream,
+    fontFamilyFallback: const <String>[
+      'Noto Sans',
+      'Arial',
+      'sans-serif',
+    ],
     colorScheme: ColorScheme.fromSeed(
       seedColor: kGreen,
       primary: kGreen,

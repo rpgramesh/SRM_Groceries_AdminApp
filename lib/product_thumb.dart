@@ -125,17 +125,60 @@ class CategoryImageChip extends StatelessWidget {
   final String? label;
   final bool selected;
   final ValueChanged<bool> onSelected;
+  IconData get _icon {
+    final value = category.toLowerCase();
+    if (value == 'all') return Icons.grid_view_rounded;
+    if (value.contains('atta') || value.contains('rice')) {
+      return Icons.rice_bowl_outlined;
+    }
+    if (value.contains('spice') || value.contains('masala')) {
+      return Icons.local_fire_department_outlined;
+    }
+    if (value.contains('dairy') || value.contains('fresh')) {
+      return Icons.egg_alt_outlined;
+    }
+    if (value.contains('snack') || value.contains('biscuit')) {
+      return Icons.cookie_outlined;
+    }
+    if (value.contains('frozen')) return Icons.ac_unit;
+    if (value.contains('vegetable')) return Icons.eco_outlined;
+    if (value.contains('tea') || value.contains('coffee') ||
+        value.contains('drink')) {
+      return Icons.local_cafe_outlined;
+    }
+    if (value.contains('household')) return Icons.cleaning_services_outlined;
+    if (value.contains('festival')) return Icons.celebration_outlined;
+    if (value.contains('vessel') || value.contains('plate') ||
+        value.contains('kitchen') || value.contains('cookware')) {
+      return Icons.dinner_dining_outlined;
+    }
+    if (value.contains('fruit')) return Icons.apple_outlined;
+    return Icons.shopping_basket_outlined;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
-      avatar: CircleAvatar(
-        backgroundColor: Colors.white,
-        child: Text(emoji ?? categoryEmoji(category),
-            style: const TextStyle(fontSize: 13)),
+    // Material icon instead of emoji text: Flutter Web can warn about
+    // missing Noto emoji glyphs (variation selectors) and that warning
+    // can mask the real layout error behind a DiagnosticsNode JS error.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 240, minHeight: 36),
+      child: ChoiceChip(
+        avatar: CircleAvatar(
+          radius: 12,
+          backgroundColor: Colors.white,
+          child: Icon(_icon, size: 15, color: kGreen),
+        ),
+        label: Text(
+          label ?? category,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        selected: selected,
+        onSelected: onSelected,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
       ),
-      label: Text(label ?? category),
-      selected: selected,
-      onSelected: onSelected,
     );
   }
 }

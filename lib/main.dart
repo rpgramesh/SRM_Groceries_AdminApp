@@ -22,6 +22,24 @@ import 'store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Flutter Web debug can turn a normal layout/image error into a
+  // LegacyJavaScriptObject / DiagnosticsNode scheduler exception while
+  // building the default red error widget. A plain bounded fallback
+  // keeps the app usable and lets the real error stay in the console.
+  ErrorWidget.builder = (details) => const Material(
+        color: Color(0xFFF3E8C8),
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: Text(
+              'This section could not display. Please refresh.',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: kGreen, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      );
   await initFirebaseIfConfigured();
   runApp(const KisaanAdminApp());
 }
@@ -991,6 +1009,11 @@ class _AdminShellState extends State<AdminShell> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.94,
+        maxWidth: 820,
+      ),
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -1883,6 +1906,11 @@ class _AdminShellState extends State<AdminShell> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.94,
+        maxWidth: 820,
+      ),
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -1973,6 +2001,7 @@ class _AdminShellState extends State<AdminShell> {
                       height: 96,
                       compactFallback: true,
                       onStatus: (url, loaded) {
+                        if (!sheetContext.mounted) return;
                         if (previewCheckedUrl != url ||
                             previewLoaded != loaded) {
                           setSheetState(() {
@@ -2104,14 +2133,17 @@ class _AdminShellState extends State<AdminShell> {
                           setSheetState(() => productQuery = value),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: <Widget>[
-                        for (final name in <String>[
-                          'All',
-                          ...store.allCategoryNames
-                        ])
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 116),
+                      child: SingleChildScrollView(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            for (final name in <String>[
+                              'All',
+                              ...store.allCategoryNames
+                            ])
                           CategoryImageChip(
                             category: name,
                             emoji: store.categoryEmojiFor(name),
@@ -2120,10 +2152,12 @@ class _AdminShellState extends State<AdminShell> {
                                 : '$name (${store.productCountForCategory(name)})'
                                     '${store.categoryByName(name)?.isActive == false ? ' (off)' : ''}',
                             selected: offerCategory == name,
-                            onSelected: (_) =>
-                                setSheetState(() => offerCategory = name),
-                          ),
-                      ],
+                              onSelected: (_) =>
+                                  setSheetState(() => offerCategory = name),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
@@ -2139,23 +2173,37 @@ class _AdminShellState extends State<AdminShell> {
                     ),
                     if (selectedProducts.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: <Widget>[
-                          for (final product in selectedProducts)
-                            InputChip(
-                              avatar: ProductThumb(product: product, size: 28),
-                              label: Text(product.name),
-                              onDeleted: () => setSheetState(
-                                  () => selectedProductIds.remove(product.id)),
-                            ),
-                        ],
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 104),
+                        child: SingleChildScrollView(
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              for (final product in selectedProducts)
+                                InputChip(
+                                  avatar:
+                                      ProductThumb(product: product, size: 22),
+                                  label: ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 180),
+                                    child: Text(
+                                      product.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  onDeleted: () => setSheetState(() =>
+                                      selectedProductIds.remove(product.id)),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                     const SizedBox(height: 8),
                     Container(
-                      height: 240,
+                      height: 220,
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
@@ -2194,7 +2242,7 @@ class _AdminShellState extends State<AdminShell> {
                                         '${money(product.price)} - '
                                         'Cobblebank ${product.stockAt('cobblebank')} / '
                                         'Delahey ${product.stockAt('delahey')}',
-                                        maxLines: 2,
+                                        maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       value:
