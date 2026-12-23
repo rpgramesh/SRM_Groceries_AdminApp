@@ -635,19 +635,26 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                       vertical: 3,
                     ),
                     color: const Color(0xFF344054),
-                    child: Text(
-                      unitPrice,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: small ? 12 : 14,
-                        fontWeight: FontWeight.w800,
+                    // Scale the whole strip text down to fit the space
+                    // left of the barcode; never truncate "$2.15 per
+                    // 100g" and never overlap the barcode.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        unitPrice,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: small ? 12 : 14,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              const Spacer(),
+              const SizedBox(width: 8),
               SizedBox(
                 width: small ? 82 : 104,
                 child: Column(

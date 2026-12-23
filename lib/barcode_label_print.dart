@@ -261,19 +261,25 @@ pw.Widget _pdfLabel(
                     vertical: 0.6 * PdfPageFormat.mm,
                   ),
                   color: ink,
-                  child: pw.Text(
-                    _pdfText(unitPrice),
-                    maxLines: 1,
-                    overflow: pw.TextOverflow.clip,
-                    style: pw.TextStyle(
-                      color: PdfColors.white,
-                      fontSize: detailSize + 1.5,
-                      fontWeight: pw.FontWeight.bold,
+                  // Scale the whole strip text down to fit the space
+                  // left of the barcode; never clip "$2.15 per 100g"
+                  // and never overlap the barcode.
+                  child: pw.FittedBox(
+                    fit: pw.BoxFit.scaleDown,
+                    alignment: pw.Alignment.centerLeft,
+                    child: pw.Text(
+                      _pdfText(unitPrice),
+                      maxLines: 1,
+                      style: pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: detailSize + 1.5,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
               ),
-            pw.Spacer(),
+            pw.SizedBox(width: 1.5 * PdfPageFormat.mm),
             pw.SizedBox(
               width: barcodeWidthMm * PdfPageFormat.mm,
               child: pw.Column(
