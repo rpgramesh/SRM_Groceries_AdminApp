@@ -3090,7 +3090,7 @@ class _AdminShellState extends State<AdminShell> {
 
 
 
-  void _adminSnack(String m)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(m)));
+  void _adminSnack(String m)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(m),duration:Duration(seconds:m.contains('NOT saved')||m.contains('permission')?12:4)));
   Future<List<String>?> _parityDialog(String title, List<String> labels) async {
     final controllers=labels.map((_)=>TextEditingController()).toList();
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:<Widget>[for(int i=0;i<labels.length;i++) Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:controllers[i],decoration:InputDecoration(labelText:labels[i])))] )),actions:<Widget>[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save'))]));
@@ -3109,6 +3109,7 @@ class _AdminShellState extends State<AdminShell> {
         ]),
         const SizedBox(height:8),
         const Text('Live sync: promo, gift card, notification and review changes below appear in Customer app immediately. If a save fails, the switch moves back and the error shows here.',style:TextStyle(color:kMuted,fontSize:12.5)),
+        if(store.promoSaveError!=null) Padding(padding:const EdgeInsets.only(top:8),child:Container(width:double.infinity,padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xFFFDECEA),borderRadius:BorderRadius.circular(10),border:Border.all(color:Colors.red.shade300)),child:Text(store.promoSaveError!,style:TextStyle(color:Colors.red.shade900,fontWeight:FontWeight.w700,fontSize:12.5)))),
         if(store.hasUnpublishedDefaultPromos) Padding(padding:const EdgeInsets.only(top:8),child:OutlinedButton.icon(onPressed:() async {final e=await store.publishDefaultPromos();_adminSnack(e ?? 'KISAAN10 and WELCOME5 published to Customer app');},icon:const Icon(Icons.publish),label:const Text('Publish KISAAN10 + WELCOME5 to Customer'))),
         for(final c in store.giftCards.take(20)) ListTile(dense:true,leading:const Icon(Icons.card_giftcard,color:kGold),title:Text('${c.code} - ${money(c.balance)} / ${money(c.initialAmount)}'),subtitle:Text('${c.ownerEmail.isEmpty?'Unclaimed':c.ownerEmail} - ${c.branchId} - ${c.paymentStatus}'),trailing:Switch(value:c.isActive,onChanged:(v) async {final old=c.isActive;c.isActive=v;final e=await store.saveGiftCard(c);if(e!=null){c.isActive=old;_adminSnack(e);}else{_adminSnack(v?'Gift card enabled in Customer':'Gift card disabled in Customer');}})),
         const Divider(),

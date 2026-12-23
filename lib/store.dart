@@ -245,6 +245,7 @@ class AdminStore extends ChangeNotifier {
   // hardcoded defaults that were never published to Firestore.
   List<PromoCode> promoCodes = kFirebaseConfigured ? <PromoCode>[] : defaultPromoCodes();
   bool promoCodesFromFirestore = false;
+  String? promoSaveError;
   List<AppNotification> notifications = <AppNotification>[];
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
@@ -260,7 +261,96 @@ class AdminStore extends ChangeNotifier {
   }
   double get giftCardOutstanding => giftCards.where((c)=>c.isActive).fold(0,(sum,c)=>sum+c.balance);
   Future<String?> saveGiftCard(GiftCard card) async { final i=giftCards.indexWhere((c)=>c.code==card.code); if(i>=0) giftCards[i]=card; else giftCards=<GiftCard>[card,...giftCards]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('gift_cards').doc(card.code).set(card.toMap())); }
-  Future<String?> savePromo(PromoCode promo) async { final clean=PromoCode(code:normalizePromoCode(promo.code),title:promo.title,percentOff:promo.percentOff,amountOff:promo.amountOff,minimumSpend:promo.minimumSpend,branchId:promo.branchId.trim().toLowerCase(),isActive:promo.isActive,maxUses:promo.maxUses,usedCount:promo.usedCount,expiresAt:promo.expiresAt); final i=promoCodes.indexWhere((c)=>normalizePromoCode(c.code)==clean.code); if(i>=0) promoCodes[i]=clean; else promoCodes=<PromoCode>[clean,...promoCodes]; notifyListeners(); final error=await _write(()=>FirebaseFirestore.instance.collection('promo_codes').doc(clean.code).set(clean.toMap())); if(error!=null||!kFirebaseConfigured) return error; try{final doc=await FirebaseFirestore.instance.collection('promo_codes').doc(clean.code).get(); final data=doc.data(); if(!doc.exists||data==null) return 'Promo save not verified: promo_codes/${clean.code} missing in Firestore.'; final saved=PromoCode.fromMap(doc.id,data); if(saved.code!=clean.code||saved.isActive!=clean.isActive||saved.branchId!=clean.branchId) return 'Promo save verification mismatch for ${clean.code}: active=${saved.isActive}, branch=${saved.branchId}.'; return null;}catch(e){return 'Promo saved but verification failed: $e';} }
+  Future<String?> savePromo(PromoCode promo) async {
+    final branch = promo.branchId.trim().toLowerCase();
+    final clean = PromoCode(
+      code: normalizePromoCode(promo.code),
+      title: promo.title,
+      percentOff: promo.percentOff,
+      amountOff: promo.amountOff,
+      minimumSpend: promo.minimumSpend,
+      branchId: branch.isEmpty ? 'both' : branch,
+      isActive: promo.isActive,
+      maxUses: promo.maxUses,
+      usedCount: promo.usedCount,
+      expiresAt: promo.expiresAt,
+    );
+    if (clean.code.isEmpty) return 'Enter a promo code.';
+    if (!<String>['both', 'cobblebank', 'delahey'].contains(clean.branchId)) {
+      return 'Branch must be both, cobblebank or delahey.';
+    }
+    if (clean.percentOff <= 0 && clean.amountOff <= 0) {
+      return 'Enter percent off or amount off greater than zero.';
+    }
+    // Sample/local mode can never persist: say so plainly instead of
+    // showing the promo until refresh and then losing it.
+    if (!kFirebaseConfigured || enteredSampleMode) {
+      promoSaveError =
+          'NOT saved: Admin is in sample/local mode, so this promo '
+          'exists only on this screen and disappears on refresh. '
+          'Open Admin on web (port 7361), sign in with Google as '
+          'manager/staff, then create the promo again.';
+      notifyListeners();
+      return promoSaveError;
+    }
+    if (user == null || staffRole == null) {
+      promoSaveError =
+          'NOT saved: no signed-in staff account. Sign in with '
+          'Google as manager/staff (staff/{uid} role manager or '
+          'staff in Firestore), then create the promo again.';
+      notifyListeners();
+      return promoSaveError;
+    }
+    final before = List<PromoCode>.from(promoCodes);
+    final i = promoCodes
+        .indexWhere((c) => normalizePromoCode(c.code) == clean.code);
+    if (i >= 0) {
+      promoCodes[i] = clean;
+    } else {
+      promoCodes = <PromoCode>[clean, ...promoCodes];
+    }
+    promoSaveError = null;
+    notifyListeners();
+    try {
+      final ref =
+          FirebaseFirestore.instance.collection('promo_codes').doc(clean.code);
+      await ref.set(clean.toMap(), SetOptions(merge: true));
+      // Read back from the server, not the local cache, so a queued
+      // or rejected write can never look saved.
+      final doc = await ref.get(const GetOptions(source: Source.server));
+      final data = doc.data();
+      if (!doc.exists || data == null) {
+        throw StateError(
+            'promo_codes/${clean.code} missing on Firestore server after save');
+      }
+      final saved = PromoCode.fromMap(doc.id, data);
+      if (saved.code != clean.code ||
+          saved.isActive != clean.isActive ||
+          saved.branchId != clean.branchId) {
+        throw StateError(
+            'verification mismatch active=${saved.isActive} branch=${saved.branchId}');
+      }
+      promoCodesFromFirestore = true;
+      promoSaveError = null;
+      notifyListeners();
+      return null;
+    } catch (error) {
+      // Roll back the optimistic local copy: a failed save must not
+      // sit in the list looking saved until the next refresh.
+      promoCodes = before;
+      final text = error.toString();
+      promoSaveError = text.contains('permission-denied') ||
+              text.contains('PERMISSION_DENIED')
+          ? 'Promo NOT saved (permission-denied). Publish the updated '
+              'firestore.rules in Firebase project groceriesapps '
+              '(Firestore > Rules > Publish), confirm staff/{your uid} '
+              'has role manager or staff, then create it again. $error'
+          : 'Promo NOT saved. $error';
+      lastError = promoSaveError;
+      notifyListeners();
+      return promoSaveError;
+    }
+  }
   Future<String?> saveNotification(AppNotification n) async { final i=notifications.indexWhere((c)=>c.id==n.id); if(i>=0) notifications[i]=n; else notifications=<AppNotification>[n,...notifications]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('notifications').doc(n.id).set(n.toMap())); }
   Future<String?> saveReview(ShopReview r) async { final i=reviews.indexWhere((c)=>c.id==r.id); if(i>=0) reviews[i]=r; else reviews=<ShopReview>[r,...reviews]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('reviews').doc(r.id).set(r.toMap(),SetOptions(merge:true))); }
   Future<String> approveReferral(ReferralRecord rec) async {
