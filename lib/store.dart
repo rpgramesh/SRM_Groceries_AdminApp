@@ -240,15 +240,29 @@ class AdminStore extends ChangeNotifier {
   List<LoyaltyTransaction> loyaltyTransactions = <LoyaltyTransaction>[];
   // Parity v26
   List<GiftCard> giftCards = <GiftCard>[];
-  List<PromoCode> promoCodes = <PromoCode>[PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25)];
+  // Firebase mode starts empty until the live promo_codes stream
+  // loads: Admin must show exactly what Customer sees, never
+  // hardcoded defaults that were never published to Firestore.
+  List<PromoCode> promoCodes = kFirebaseConfigured ? <PromoCode>[] : defaultPromoCodes();
+  bool promoCodesFromFirestore = false;
   List<AppNotification> notifications = <AppNotification>[];
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
+  static List<PromoCode> defaultPromoCodes() => <PromoCode>[PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25)];
+  bool get hasUnpublishedDefaultPromos => kFirebaseConfigured && promoCodesFromFirestore && defaultPromoCodes().any((d)=>!promoCodes.any((p)=>p.code==d.code));
+  Future<String?> publishDefaultPromos() async {
+    for (final promo in defaultPromoCodes()) {
+      if (promoCodes.any((p)=>p.code==promo.code)) continue;
+      final error = await savePromo(promo);
+      if (error != null) return error;
+    }
+    return null;
+  }
   double get giftCardOutstanding => giftCards.where((c)=>c.isActive).fold(0,(sum,c)=>sum+c.balance);
-  Future<void> saveGiftCard(GiftCard card) async { final i=giftCards.indexWhere((c)=>c.code==card.code); if(i>=0) giftCards[i]=card; else giftCards=<GiftCard>[card,...giftCards]; notifyListeners(); await _write(()=>FirebaseFirestore.instance.collection('gift_cards').doc(card.code).set(card.toMap())); }
-  Future<void> savePromo(PromoCode promo) async { final i=promoCodes.indexWhere((c)=>c.code==promo.code); if(i>=0) promoCodes[i]=promo; else promoCodes=<PromoCode>[promo,...promoCodes]; notifyListeners(); await _write(()=>FirebaseFirestore.instance.collection('promo_codes').doc(promo.code).set(promo.toMap())); }
-  Future<void> saveNotification(AppNotification n) async { final i=notifications.indexWhere((c)=>c.id==n.id); if(i>=0) notifications[i]=n; else notifications=<AppNotification>[n,...notifications]; notifyListeners(); await _write(()=>FirebaseFirestore.instance.collection('notifications').doc(n.id).set(n.toMap())); }
-  Future<void> saveReview(ShopReview r) async { final i=reviews.indexWhere((c)=>c.id==r.id); if(i>=0) reviews[i]=r; else reviews=<ShopReview>[r,...reviews]; notifyListeners(); await _write(()=>FirebaseFirestore.instance.collection('reviews').doc(r.id).set(r.toMap(),SetOptions(merge:true))); }
+  Future<String?> saveGiftCard(GiftCard card) async { final i=giftCards.indexWhere((c)=>c.code==card.code); if(i>=0) giftCards[i]=card; else giftCards=<GiftCard>[card,...giftCards]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('gift_cards').doc(card.code).set(card.toMap())); }
+  Future<String?> savePromo(PromoCode promo) async { final i=promoCodes.indexWhere((c)=>c.code==promo.code); if(i>=0) promoCodes[i]=promo; else promoCodes=<PromoCode>[promo,...promoCodes]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('promo_codes').doc(promo.code).set(promo.toMap())); }
+  Future<String?> saveNotification(AppNotification n) async { final i=notifications.indexWhere((c)=>c.id==n.id); if(i>=0) notifications[i]=n; else notifications=<AppNotification>[n,...notifications]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('notifications').doc(n.id).set(n.toMap())); }
+  Future<String?> saveReview(ShopReview r) async { final i=reviews.indexWhere((c)=>c.id==r.id); if(i>=0) reviews[i]=r; else reviews=<ShopReview>[r,...reviews]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('reviews').doc(r.id).set(r.toMap(),SetOptions(merge:true))); }
   Future<String> approveReferral(ReferralRecord rec) async {
     if(rec.status=='approved') return 'Already approved.';
     final friend=loyaltyAccountFor(rec.friendId);
@@ -2667,13 +2681,18 @@ class AdminStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _write(Future<void> Function() action) async {
-    if (!kFirebaseConfigured) return;
+  /// Returns null on success, or a plain error the caller must
+  /// show. A failed cloud save must never look saved in Admin
+  /// while Customer never receives it (unpublished rules etc).
+  Future<String?> _write(Future<void> Function() action) async {
+    if (!kFirebaseConfigured) return null;
     try {
       await action();
+      return null;
     } catch (error) {
-      lastError = 'Cloud save failed: $error';
+      lastError = 'Cloud save failed - Customer will not see this change. Publish the updated firestore.rules in groceriesapps, then try again. $error';
       notifyListeners();
+      return lastError;
     }
   }
 
@@ -2806,11 +2825,11 @@ class AdminStore extends ChangeNotifier {
           notifyListeners();
         }, onError: (Object _) {}),
       );
-      _subs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
-      _subs.add(db.collection('promo_codes').snapshots().listen((snap){if(snap.docs.isNotEmpty) promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
-      _subs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
-      _subs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((a,b)=>b.createdAt.compareTo(a.createdAt));notifyListeners();},onError:(Object _){}));
-      _subs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList();notifyListeners();},onError:(Object _){}));
+      _subs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Gift cards could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _subs.add(db.collection('promo_codes').snapshots().listen((snap){promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList()..sort((x,y)=>x.code.compareTo(y.code));promoCodesFromFirestore=true;notifyListeners();},onError:(Object error){promoCodes=<PromoCode>[];lastError='Promo codes could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _subs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Notifications could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _subs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Reviews could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _subs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Referrals could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       // Operations (v27). Errors are surfaced once on the Operations
       // page (operationsError), not as a global banner, because the
       // updated rules for these collections may not be published yet.

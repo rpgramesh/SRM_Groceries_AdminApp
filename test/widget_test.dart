@@ -424,4 +424,20 @@ void main() {
     expect(first.toMap()['isPopular'], isTrue);
     expect(first.ratingLabel, '4.5 (12)');
   });
+
+  test('promo sync fields keep active and disabled Admin states', () {
+    final live = PromoCode.fromMap('KICKSTART101', <String, dynamic>{
+      'code': 'KICKSTART101', 'title': 'KICKSTART101',
+      'percentOff': 30, 'minimumSpend': 30, 'isActive': true,
+    });
+    final disabled = PromoCode.fromMap('KISAAN10', <String, dynamic>{
+      'code': 'KISAAN10', 'title': '10% off groceries',
+      'percentOff': 10, 'minimumSpend': 30, 'isActive': false,
+    });
+    expect(live.isActive, isTrue);
+    expect(live.validFor(100, 'cobblebank'), isTrue);
+    expect(disabled.isActive, isFalse);
+    expect(disabled.validFor(100, 'cobblebank'), isFalse);
+    expect(disabled.toMap()['isActive'], isFalse);
+  });
 }
