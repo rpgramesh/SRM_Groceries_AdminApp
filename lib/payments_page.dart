@@ -131,9 +131,8 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
           children: <Widget>[
             Text(
               order.paymentProvider == 'stripe'
-                  ? 'Stripe refund must run on the payment server '
-                      'with the secret key. Until setup, this records '
-                      'the refund in test/manual mode only.'
+                  ? 'Stripe test refund runs through the Kisaan '
+                      'payment server. The secret key stays in Vercel.'
                   : 'Record money returned at counter / terminal.',
               style: const TextStyle(color: kMuted),
             ),

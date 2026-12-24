@@ -12,6 +12,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bill_parser.dart';
@@ -1004,9 +1005,9 @@ class AdminStore extends ChangeNotifier {
     }
   }
 
-  /// Record a refund against a pickup order. Stripe refunds must be
-  /// executed by the payment server (secret key); until then this
-  /// records the refund honestly as processed in test/manual mode.
+  /// Refund a pickup order. Stripe orders are refunded for real
+  /// (test mode) through the Kisaan payment server with the manager
+  /// Firebase token; counter orders are recorded as money returned.
   Future<String?> refundOrder(ShopOrder order,
       {required double amount, required String reason}) async {
     if (reason.trim().isEmpty) return 'Enter a refund reason.';
@@ -1015,8 +1016,43 @@ class AdminStore extends ChangeNotifier {
     if (amount > remaining + 0.001) {
       return 'Refund is more than remaining ${money(remaining)}.';
     }
-    order.refundAmount =
-        posRoundMoney(order.refundAmount + amount);
+    if (order.paymentProvider == 'stripe') {
+      final paymentIntentId = order.stripePaymentIntentId ?? '';
+      if (!paymentIntentId.startsWith('pi_')) {
+        return 'This Stripe order has no PaymentIntent yet. '
+            'It cannot be refunded until payment is verified.';
+      }
+      try {
+        final token = await user?.getIdToken();
+        final response = await http
+            .post(
+              Uri.parse('$kPaymentServerBaseUrl/admin/refunds'),
+              headers: <String, String>{
+                'Content-Type': 'application/json',
+                if (token != null && token.isNotEmpty)
+                  'Authorization': 'Bearer $token',
+                'Idempotency-Key':
+                    'refund-${order.id}-${(amount * 100).round()}-${order.refundAmount}',
+              },
+              body: jsonEncode(<String, dynamic>{
+                'paymentIntentId': paymentIntentId,
+                'amountCents': (amount * 100).round(),
+                'reason': reason.trim(),
+              }),
+            )
+            .timeout(const Duration(seconds: 30));
+        final decoded = jsonDecode(response.body);
+        final data = decoded is Map<String, dynamic>
+            ? decoded
+            : <String, dynamic>{};
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          return data['error']?.toString() ?? 'Stripe refund failed.';
+        }
+      } catch (error) {
+        return 'Stripe refund could not reach the payment server: $error';
+      }
+    }
+    order.refundAmount = posRoundMoney(order.refundAmount + amount);
     order.refundStatus = 'processed';
     order.paymentStatus = order.refundAmount >= order.total - 0.001
         ? 'refunded'
