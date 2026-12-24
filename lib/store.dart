@@ -1363,13 +1363,35 @@ class AdminStore extends ChangeNotifier {
           'Firebase Console > Authentication > Sign-in method.';
     }
     if (text.contains('unauthorized-domain')) {
-      return '$provider sign-in setup is pending: add this domain to '
-          'Firebase Authentication > Settings > Authorized domains.';
+      final host = kIsWeb ? Uri.base.host : 'this app domain';
+      return '$provider sign-in setup is pending: add $host to '
+          'Firebase project groceriesapps > Authentication > Settings > '
+          'Authorized domains, then wait a few minutes and retry.';
+    }
+    if (text.contains('popup-blocked')) {
+      return '$provider sign-in popup was blocked. Allow popups for '
+          'this site in Chrome, then tap Continue with $provider again.';
+    }
+    if (text.contains('popup-closed-by-user')) {
+      return '$provider sign-in popup closed before it finished. '
+          'Tap Continue with $provider again, select the account, and '
+          'keep the popup open until it closes by itself. If it repeats, '
+          'allow popups for this site and wait 5-10 minutes after any '
+          'domain change.';
+    }
+    if (text.contains('cancelled-popup-request')) {
+      return 'Another $provider sign-in popup is already open. '
+          'Finish that popup or close it, then try again.';
+    }
+    if (text.contains('network-request-failed')) {
+      return '$provider sign-in could not reach Firebase. Check the '
+          'internet connection, disable VPN/ad-block for this site, '
+          'then retry.';
     }
     if (text.contains('account-exists-with-different-credential')) {
       return 'This email already uses another sign-in method.';
     }
-    if (text.contains('popup-closed') || text.contains('cancelled')) {
+    if (text.contains('cancelled') || text.contains('canceled')) {
       return 'Sign-in cancelled.';
     }
     if (text.contains('wrong-password') ||
