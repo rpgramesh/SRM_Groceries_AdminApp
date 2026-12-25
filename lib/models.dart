@@ -482,6 +482,104 @@ String internalBarcodeLabel(String? code) {
   return value.isEmpty ? '' : 'KF $value';
 }
 
+/// GTIN check-digit validation for EAN-8, UPC-A, EAN-13 and GTIN-14.
+bool isValidGtin(String? value) {
+  final code = (value ?? '').replaceAll(RegExp(r'[\s-]'), '');
+  if (!<int>[8, 12, 13, 14].contains(code.length) ||
+      !RegExp(r'^\d+$').hasMatch(code)) {
+    return false;
+  }
+  var sum = 0;
+  for (var i = 0; i < code.length - 1; i++) {
+    final digit = int.parse(code[code.length - 2 - i]);
+    sum += i.isEven ? digit * 3 : digit;
+  }
+  return (10 - (sum % 10)) % 10 == int.parse(code[code.length - 1]);
+}
+
+/// Barcode numbers found in OCR text from a still photo.
+///
+/// This is the fallback for a blurry live scan: the number printed
+/// under the bars is often readable even when the bars will not
+/// decode. Only complete GTINs with a valid check digit are returned,
+/// so prices, weights and dates are not mistaken for barcodes.
+/// Common OCR digit confusions (O/Q for 0, I/l/| for 1) are repaired
+/// only inside a long number-like sequence. Carton GTIN-14 codes are
+/// returned first, then Kisaan KF labels, then other retail codes.
+List<String> extractBarcodeCandidatesFromText(String text) {
+  if (text.trim().isEmpty) return const <String>[];
+
+  String repairDigits(String value) => value
+      .replaceAll(RegExp(r'[OoQ]'), '0')
+      .replaceAll(RegExp(r'[IiLl|]'), '1')
+      .replaceAll(RegExp(r'[^0-9]'), '');
+
+  final found = <String>[];
+  void add(String? value) {
+    final code = repairDigits(value ?? '');
+    if (code.isEmpty || found.contains(code)) return;
+    if (isValidGtin(code)) found.add(code);
+  }
+
+  void addWindows(String digits) {
+    if (digits.length <= 13 || isValidGtin(digits)) {
+      add(digits);
+      return;
+    }
+    // OCR sometimes joins a barcode to a nearby number. Look for a
+    // complete, check-digit-valid GTIN inside the longer sequence.
+    for (final length in <int>[14, 13, 12, 8]) {
+      if (length >= digits.length) continue;
+      for (var start = 0; start + length <= digits.length; start++) {
+        add(digits.substring(start, start + length));
+      }
+    }
+  }
+
+  // GS1 carton element string, for example (01)19313715600303.
+  for (final match in RegExp(
+    r'\(01\)\s*([0-9OoQIl|][0-9OoQIl|\s-]{12,})',
+  ).allMatches(text)) {
+    final digits = repairDigits(match.group(1) ?? '');
+    if (digits.length >= 14) add(digits.substring(0, 14));
+  }
+
+  // Kisaan shelf label, for example KF 2008990209005.
+  for (final match in RegExp(
+    r'\bKF\s*[:#-]?\s*([0-9OoQIl|][0-9OoQIl|\s-]{11,})',
+    caseSensitive: false,
+  ).allMatches(text)) {
+    final digits = repairDigits(match.group(1) ?? '');
+    if (digits.length >= 13) add(digits.substring(0, 13));
+  }
+
+  // Any other long number-like sequence printed under the bars.
+  // The leading boundary stops a word ending in "l" (for example
+  // "Retail 931...") being repaired into a leading digit 1.
+  for (final match in RegExp(
+    r'(?:^|[^A-Za-z0-9])([0-9OoQIl|](?:[0-9OoQIl|]|[\s-](?=[0-9OoQIl|])){6,}[0-9OoQIl|])',
+  ).allMatches(text)) {
+    addWindows(repairDigits(match.group(1) ?? ''));
+  }
+
+  int priority(String code) {
+    if (cartonBarcodeCode(code) != null) return 0;
+    if (code.length == 13 && code.startsWith('20')) return 1;
+    if (code.length == 13) return 2;
+    if (code.length == 14) return 3;
+    if (code.length == 12) return 4;
+    return 5;
+  }
+
+  final indexed = <MapEntry<int, String>>[
+    for (var i = 0; i < found.length; i++) MapEntry(i, found[i]),
+  ]..sort((a, b) {
+      final byPriority = priority(a.value).compareTo(priority(b.value));
+      return byPriority != 0 ? byPriority : a.key.compareTo(b.key);
+    });
+  return indexed.map((entry) => entry.value).toList();
+}
+
 
 /// Physical in-store location for one branch. All parts are optional:
 /// staff can enter only an aisle, or aisle + rack + shelf.

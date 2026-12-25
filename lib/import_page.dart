@@ -20,6 +20,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'app_theme.dart';
+import 'barcode_photo/barcode_photo_service.dart';
 import 'desktop_support.dart';
 import 'bill_parser.dart';
 import 'models.dart';
@@ -105,33 +106,41 @@ class _ImportPageState extends State<ImportPage> {
   final TextEditingController billText = TextEditingController();
   final List<_ReviewRow> rows = <_ReviewRow>[];
 
-  // Barcode state. Retail formats only (plus ITF for supplier carton
-  // ITF-14 codes): leaving QR/Aztec/PDF417 enabled makes the web decoder
-  // try every symbology on every frame, slower and less reliable for
-  // thin EAN-13 shelf-label bars.
+  // Barcode state. On web the decoder is left unrestricted: the
+  // restricted format list made some shelf labels fail in the browser
+  // even when the whole barcode was visible. Native keeps the retail
+  // formats plus ITF for supplier carton ITF-14 codes.
+  static const double _defaultZoomScale = 0.25;
   final MobileScannerController scanner = MobileScannerController(
     facing: CameraFacing.back,
-    formats: const <BarcodeFormat>[
-      BarcodeFormat.ean13,
-      BarcodeFormat.ean8,
-      BarcodeFormat.upcA,
-      BarcodeFormat.upcE,
-      BarcodeFormat.code128,
-      BarcodeFormat.code39,
-      BarcodeFormat.itf,
-    ],
-    detectionSpeed: DetectionSpeed.normal,
-    detectionTimeoutMs: 100,
+    // Empty format list means every format in mobile_scanner 7.x.
+    formats: kIsWeb
+        ? const <BarcodeFormat>[]
+        : const <BarcodeFormat>[
+            BarcodeFormat.ean13,
+            BarcodeFormat.ean8,
+            BarcodeFormat.upcA,
+            BarcodeFormat.upcE,
+            BarcodeFormat.code128,
+            BarcodeFormat.code39,
+            BarcodeFormat.itf,
+          ],
+    detectionSpeed:
+        kIsWeb ? DetectionSpeed.unrestricted : DetectionSpeed.normal,
+    detectionTimeoutMs: kIsWeb ? 0 : 100,
     // Android default is only 640x480, too blurry for thin bars; newer
     // web builds use this as the ideal-resolution hint.
     cameraResolution: const Size(1920, 1080),
     autoZoom: true,
+    initialZoom: _defaultZoomScale,
   );
   final TextEditingController manualCode = TextEditingController();
   bool showScanner = false;
   bool continuous = true;
   bool torchOn = false;
-  double zoomScale = 0;
+  double zoomScale = _defaultZoomScale;
+  bool photoReading = false;
+  String? photoMessage;
   bool showSlowTips = false;
   Timer? _slowTimer;
   String? lastCode;
@@ -716,7 +725,8 @@ class _ImportPageState extends State<ImportPage> {
     setState(() {
       showScanner = true;
       torchOn = false;
-      zoomScale = 0;
+      zoomScale = _defaultZoomScale;
+      photoMessage = null;
     });
     _armSlowTips();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -724,6 +734,14 @@ class _ImportPageState extends State<ImportPage> {
         await scanner.start();
       } catch (_) {
         // MobileScanner also starts when its preview is mounted.
+      }
+      // Start closer than the wide default so thin shelf-label bars
+      // are large enough to decode. Browsers that do not expose zoom
+      // ignore this; the cover-fit preview still fills the width.
+      try {
+        await scanner.setZoomScale(_defaultZoomScale);
+      } catch (_) {
+        // Zoom is not exposed to web video tracks in most browsers.
       }
     });
   }
@@ -762,15 +780,17 @@ class _ImportPageState extends State<ImportPage> {
   }
 
   Rect _scanWindow(Size size) {
-    // Wide and short, matching an EAN-13 label: the whole barcode plus
-    // its white quiet zones must sit inside. Native platforms use this
-    // as the real scan window; on web it is the visual guide only
-    // (mobile_scanner does not support scanWindow on web), so the
-    // guide is deliberately generous rather than restrictive.
+    // Tall, wide guide centred a little below the middle, where staff
+    // naturally hold a shelf label: the barcode bars sit on the red
+    // centre line with white quiet zones inside the gold frame.
+    // Native platforms use this as the real scan window; on web it is
+    // the visual guide only (mobile_scanner does not support
+    // scanWindow on web), so detection itself stays unrestricted.
+    final height = size.height * 0.56;
     return Rect.fromCenter(
-      center: Offset(size.width / 2, size.height / 2),
-      width: size.width * 0.92,
-      height: 150,
+      center: Offset(size.width / 2, size.height * 0.56),
+      width: size.width * 0.94,
+      height: height.clamp(170.0, 220.0),
     );
   }
 
@@ -800,11 +820,11 @@ class _ImportPageState extends State<ImportPage> {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: const Text(
-                  'ONE barcode only - whole barcode + white edges in frame',
+                  'Put the barcode bars on the red line',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 12.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -826,7 +846,7 @@ class _ImportPageState extends State<ImportPage> {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: const Text(
-                  'Cover other labels - move back 15-20 cm - tap to focus',
+                  'ONE barcode + white edges in gold frame - tap to focus',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white, fontSize: 12.5),
                 ),
@@ -836,6 +856,135 @@ class _ImportPageState extends State<ImportPage> {
         ],
       ),
     );
+  }
+
+  /// Still-photo fallback when the live camera will not decode:
+  /// take/choose a sharp photo of ONE barcode, decode the bars where
+  /// the platform supports it, otherwise OCR the number printed
+  /// under the bars and keep only check-digit-valid GTINs.
+  Future<void> _readBarcodePhoto(ImageSource source) async {
+    if (photoReading || sheetOpen) return;
+    await _stopCamera();
+    if (!mounted) return;
+    XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 2400,
+        maxHeight: 2400,
+        imageQuality: 95,
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() => photoMessage = 'Photo pick failed: $error');
+      }
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      photoReading = true;
+      photoMessage = 'Reading barcode photo...';
+    });
+    final candidates = <String>[];
+    void addCandidates(Iterable<String> values) {
+      for (final value in values) {
+        final code = value.trim();
+        if (code.isNotEmpty && !candidates.contains(code)) {
+          candidates.add(code);
+        }
+      }
+    }
+
+    try {
+      // Web: browser BarcodeDetector, unrestricted formats.
+      final bytes = await picked.readAsBytes();
+      addCandidates(
+        await detectBarcodesInPhotoBytes(
+          bytes,
+          picked.mimeType ?? 'image/jpeg',
+        ),
+      );
+
+      // Android/iOS: decode the still image with mobile_scanner.
+      if (candidates.isEmpty && !kIsWeb) {
+        final photoScanner = MobileScannerController(
+          // Empty format list means every format.
+          formats: const <BarcodeFormat>[],
+          detectionSpeed: DetectionSpeed.unrestricted,
+          autoStart: false,
+        );
+        try {
+          final capture = await photoScanner.analyzeImage(picked.path);
+          addCandidates(
+            capture?.barcodes
+                    .map((barcode) => barcode.rawValue ?? '')
+                    .where((value) => value.trim().isNotEmpty) ??
+                const <String>[],
+          );
+        } catch (_) {
+          // Fall through to OCR of the printed number.
+        } finally {
+          await photoScanner.dispose();
+        }
+      }
+
+      // Android/iOS OCR: read the number printed under the bars.
+      if (candidates.isEmpty && ocrSupported) {
+        final text = await recognizeBillText(picked.path);
+        if (text != null) {
+          addCandidates(extractBarcodeCandidatesFromText(text));
+        }
+      }
+    } catch (_) {
+      // Honest failure below; manual entry remains available.
+    }
+    if (!mounted) return;
+    setState(() => photoReading = false);
+
+    if (candidates.isEmpty) {
+      setState(() {
+        photoMessage =
+            'Could not read that photo. Take a sharp, straight photo '
+            'of ONE barcode filling the frame, or type the number '
+            'printed under the bars below.';
+      });
+      return;
+    }
+    setState(() => photoMessage = null);
+    if (candidates.length == 1) {
+      await _handleCode(candidates.first);
+      return;
+    }
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Which barcode?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const Text('More than one barcode was found in the photo.'),
+            const SizedBox(height: 10),
+            for (final code in candidates)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(dialogContext, code),
+                  child: Text(code),
+                ),
+              ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (chosen != null && mounted) await _handleCode(chosen);
   }
 
   Future<void> _handleCode(String code, {bool fromCamera = false}) async {
@@ -2442,18 +2591,18 @@ class _ImportPageState extends State<ImportPage> {
           ClipRRect(
             borderRadius: BorderRadius.circular(18),
             child: Container(
-              height: 340,
+              height: 380,
               color: Colors.black,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final size = constraints.biggest;
                   return MobileScanner(
                     controller: scanner,
-                    // Contain, not the default cover: cover crops the
-                    // preview edges, so a barcode can look complete on
-                    // screen while its left guard bars are outside the
-                    // camera frame and can never decode.
-                    fit: BoxFit.contain,
+                    // Cover fills the full width with no black side
+                    // bars, so the label is large on screen. Staff
+                    // keep the whole barcode plus white edges inside
+                    // the gold frame, which stays inside the preview.
+                    fit: BoxFit.cover,
                     scanWindow: _scanWindow(size),
                     overlayBuilder: _scanOverlay,
                     errorBuilder: (context, error) => Container(
@@ -2522,16 +2671,16 @@ class _ImportPageState extends State<ImportPage> {
                 ),
               ),
               TextButton(
-                onPressed: () => _setZoom(0),
-                child: const Text('Reset'),
+                onPressed: () => _setZoom(_defaultZoomScale),
+                child: const Text('Default'),
               ),
             ],
           ),
           if (kIsWeb)
             const Text(
-              'Torch and zoom depend on the browser; if they do nothing, '
-              'use brighter light and move the phone back until the '
-              'bars look sharp.',
+              'Preview starts zoomed in. Torch and zoom depend on the '
+              'browser; if they do nothing, use brighter light, hold '
+              'the bars on the red line, or use Take photo below.',
               style: TextStyle(color: kMuted, fontSize: 12.5),
             ),
           if (showSlowTips) ...<Widget>[
@@ -2547,14 +2696,13 @@ class _ImportPageState extends State<ImportPage> {
                     const SizedBox(width: 10),
                     const Expanded(
                       child: Text(
-                        'Still scanning? 1) Show ONE barcode only - '
-                        'cover or move away from the other labels. '
-                        '2) Move back 15-20 cm so the whole barcode '
-                        'and white edges fit inside the gold frame; a '
-                        'cropped or angled label cannot decode. '
-                        '3) Hold straight and steady, tap the barcode '
-                        'to focus, avoid glare. Or type the KF number '
-                        'below - it is printed under the bars.',
+                        'Still scanning? 1) Put the barcode bars on '
+                        'the red line, ONE barcode only, white edges '
+                        'inside the gold frame. 2) Hold straight and '
+                        'steady, tap the barcode to focus, avoid '
+                        'glare. 3) Tap Take photo to read barcode '
+                        'below, or type the KF number printed under '
+                        'the bars.',
                       ),
                     ),
                   ],
@@ -2562,6 +2710,51 @@ class _ImportPageState extends State<ImportPage> {
               ),
             ),
           ],
+        ],
+        const SizedBox(height: 14),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: photoReading
+                    ? null
+                    : () => unawaited(
+                          _readBarcodePhoto(ImageSource.camera),
+                        ),
+                icon: photoReading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.photo_camera_outlined),
+                label: const Text('Take photo to read barcode'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              onPressed: photoReading
+                  ? null
+                  : () => unawaited(
+                        _readBarcodePhoto(ImageSource.gallery),
+                      ),
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Choose photo'),
+            ),
+          ],
+        ),
+        if (photoMessage != null) ...<Widget>[
+          const SizedBox(height: 8),
+          Text(
+            photoMessage!,
+            style: TextStyle(
+              color: photoReading ? kMuted : Colors.red.shade700,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ],
         const SizedBox(height: 14),
         Row(
