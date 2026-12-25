@@ -2479,6 +2479,18 @@ class AdminStore extends ChangeNotifier {
     return null;
   }
 
+  /// Carton receiving lookup: exact ITF-14/GTIN-14 carton barcode.
+  Product? productByCartonBarcode(String barcode) {
+    final carton = cartonBarcodeCode(barcode);
+    if (carton == null) return null;
+    for (final product in products) {
+      if (cartonBarcodeCode(product.cartonBarcode) == carton) {
+        return product;
+      }
+    }
+    return null;
+  }
+
   String _uniqueInternalBarcode(Product product) {
     final taken = products
         .where((item) => item.id != product.id)
@@ -2690,6 +2702,123 @@ class AdminStore extends ChangeNotifier {
     return error;
   }
 
+  /// Receive supplier cartons into one branch: stock goes up by
+  /// cartons x unitsPerCarton retail units, carton barcode/pack size
+  /// are saved on the product so the next scan of the same carton is
+  /// a quick receive, and an expiry batch is recorded when a date is
+  /// given. Rolls back local state if the Firestore write fails.
+  Future<String?> receiveCarton({
+    required Product product,
+    required String branchId,
+    required String cartonBarcode,
+    required int cartons,
+    required int unitsPerCarton,
+    String? cartonPackLabel,
+    double? costPerCarton,
+    DateTime? expiryDate,
+    StoreLocation? location,
+  }) async {
+    if (cartons <= 0) return 'Cartons received must be at least 1.';
+    if (unitsPerCarton <= 0) return 'Units per carton must be at least 1.';
+    final carton = cartonBarcodeCode(cartonBarcode);
+    if (carton == null) return 'That is not a valid carton barcode.';
+    final totalUnits = cartons * unitsPerCarton;
+    // Snapshot for rollback.
+    final beforeStock = product.stockAt(branchId);
+    final beforeBranchIds = List<String>.from(product.branchIds);
+    final beforeCartonBarcode = product.cartonBarcode;
+    final beforeUnits = product.unitsPerCarton;
+    final beforePack = product.cartonPackLabel;
+    final beforeCartonCost = product.cartonCostPrice;
+    final beforeCost = product.costPrice;
+    final beforeLocation = product.locationAt(branchId);
+
+    if (!product.branchIds.contains(branchId)) {
+      product.branchIds = <String>[...product.branchIds, branchId];
+    }
+    product.cartonBarcode = carton;
+    product.unitsPerCarton = unitsPerCarton;
+    if (cartonPackLabel != null && cartonPackLabel.trim().isNotEmpty) {
+      product.cartonPackLabel = cartonPackLabel.trim();
+    }
+    if (costPerCarton != null && costPerCarton >= 0) {
+      product.cartonCostPrice = costPerCarton;
+      product.costPrice = costPerCarton / unitsPerCarton;
+    }
+    if (location != null && location.isSet) {
+      product.locationByBranch[branchId] = location;
+    }
+    final after = beforeStock + totalUnits;
+    product.stockByBranch[branchId] = after;
+    final movement = _movement(
+      product: product,
+      branchId: branchId,
+      change: totalUnits,
+      newStock: after,
+      reason: 'Stock received - carton scan',
+      note: '$cartons carton(s) x $unitsPerCarton units'
+          '${product.cartonPackLabel == null ? '' : ' (${product.cartonPackLabel})'}'
+          ' - carton $carton'
+          '${costPerCarton == null ? '' : ' - cost ${money(costPerCarton)}/carton'}'
+          '${expiryDate == null ? '' : ' - expires ${opsDateLabel(expiryDate)}'}',
+    );
+    stockMovements = <StockMovement>[movement, ...stockMovements];
+    StockBatch? batch;
+    if (expiryDate != null) {
+      batch = StockBatch(
+        id: _opsId('batch'),
+        productId: product.id,
+        productName: product.name,
+        branchId: branchId,
+        batchCode: 'CARTON-${opsDateOnly(expiryDate)}',
+        expiryDate: expiryDate,
+        qty: totalUnits,
+      );
+      stockBatches = <StockBatch>[batch, ...stockBatches]
+        ..sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
+    }
+    notifyListeners();
+    final expiryBatch = batch;
+    final error = await _write(() async {
+      final db = FirebaseFirestore.instance;
+      final writeBatch = db.batch();
+      writeBatch.set(
+        db.collection('products').doc(product.id),
+        product.toMap(),
+        SetOptions(merge: true),
+      );
+      writeBatch.set(
+        db.collection('stock_movements').doc(movement.id),
+        movement.toMap(),
+      );
+      if (expiryBatch != null) {
+        writeBatch.set(
+          db.collection('stock_batches').doc(expiryBatch.id),
+          expiryBatch.toMap(),
+        );
+      }
+      await writeBatch.commit();
+    });
+    if (error != null) {
+      product.stockByBranch[branchId] = beforeStock;
+      product.branchIds = beforeBranchIds;
+      product.cartonBarcode = beforeCartonBarcode;
+      product.unitsPerCarton = beforeUnits;
+      product.cartonPackLabel = beforePack;
+      product.cartonCostPrice = beforeCartonCost;
+      product.costPrice = beforeCost;
+      product.locationByBranch[branchId] = beforeLocation;
+      stockMovements =
+          stockMovements.where((item) => item.id != movement.id).toList();
+      if (expiryBatch != null) {
+        stockBatches =
+            stockBatches.where((item) => item.id != expiryBatch.id).toList();
+      }
+      notifyListeners();
+    }
+    return error;
+  }
+
   /// Create a product from an unknown barcode, with starting stock at
   /// the chosen branch and a movement entry.
   Future<(Product, String?)> createProductFromScan({
@@ -2703,6 +2832,10 @@ class AdminStore extends ChangeNotifier {
     required String branchId,
     required int qty,
     StoreLocation location = const StoreLocation(),
+    String? cartonBarcode,
+    int? unitsPerCarton,
+    String? cartonPackLabel,
+    double? cartonCostPrice,
   }) async {
     final product = Product(
       id: _newProductId(name),
@@ -2721,6 +2854,11 @@ class AdminStore extends ChangeNotifier {
       barcode: normalizeBarcodeCode(barcode).isEmpty
           ? null
           : normalizeBarcodeCode(barcode),
+      cartonBarcode: cartonBarcodeCode(cartonBarcode),
+      unitsPerCarton: unitsPerCarton,
+      cartonPackLabel:
+          cartonPackLabel?.trim().isEmpty ?? true ? null : cartonPackLabel!.trim(),
+      cartonCostPrice: cartonCostPrice,
       costPrice: costPrice,
     );
     product.internalBarcode = _uniqueInternalBarcode(product);

@@ -486,4 +486,31 @@ void main() {
     expect(compareProductStoreLocation(aisle2, aisle10, 'cobblebank'),
         lessThan(0));
   });
+
+  test('carton ITF-14 barcode and pack size round trip', () {
+    // Pace Farm eggs carton: 6 trays x 30 eggs.
+    expect(cartonBarcodeCode('19313715600303'), '19313715600303');
+    expect(cartonBarcodeCode('(01)19313715600303'), '19313715600303');
+    expect(retailBarcodeFromCarton('19313715600303'), '9313715600306');
+    // Ordinary retail pack and padded GTIN-13 are not cartons.
+    expect(cartonBarcodeCode('9313715600306'), isNull);
+    expect(cartonBarcodeCode('09313715600306'), isNull);
+    final product = Product(
+      id: 'eggs',
+      name: 'Pace Farm Large Eggs',
+      category: 'Dairy & Fresh',
+      unit: '30 eggs',
+      price: 12,
+      barcode: '9313715600306',
+      cartonBarcode: '19313715600303',
+      unitsPerCarton: 6,
+      cartonPackLabel: '6 x 30 eggs',
+      cartonCostPrice: 54,
+    );
+    final restored = Product.fromMap('eggs', product.toMap());
+    expect(restored.cartonBarcode, '19313715600303');
+    expect(restored.unitsPerCarton, 6);
+    expect(restored.cartonPackLabel, '6 x 30 eggs');
+    expect(restored.cartonCostPrice, 54);
+  });
 }

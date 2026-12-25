@@ -992,6 +992,7 @@ class _AdminShellState extends State<AdminShell> {
               product.category.toLowerCase().contains(query) ||
               product.locationSearchText.contains(query) ||
               (product.internalBarcode ?? '').contains(query) ||
+              (product.cartonBarcode ?? '').contains(query) ||
               (product.barcode ?? '').toLowerCase().contains(query)),
         )
         .toList();
@@ -1366,6 +1367,13 @@ class _AdminShellState extends State<AdminShell> {
     var atDelahey = existing?.availableAt('delahey') ?? true;
     final emoji = TextEditingController(text: existing?.emoji ?? '🛒');
     final barcode = TextEditingController(text: existing?.barcode ?? '');
+    final cartonBarcode =
+        TextEditingController(text: existing?.cartonBarcode ?? '');
+    final unitsPerCarton = TextEditingController(
+      text: existing?.unitsPerCarton?.toString() ?? '',
+    );
+    final cartonPackLabel =
+        TextEditingController(text: existing?.cartonPackLabel ?? '');
     final imageUrl = TextEditingController(text: existing?.imageUrl ?? '');
     final costPrice = TextEditingController(
       text: existing?.costPrice?.toStringAsFixed(2) ?? '',
@@ -1545,6 +1553,44 @@ class _AdminShellState extends State<AdminShell> {
                               ),
                               decoration: const InputDecoration(
                                 labelText: 'Cost price A\$ (optional)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            flex: 3,
+                            child: TextFormField(
+                              controller: cartonBarcode,
+                              decoration: const InputDecoration(
+                                labelText: 'Carton barcode ITF-14 (optional)',
+                                hintText: '19313715600303',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: TextFormField(
+                              controller: unitsPerCarton,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Units / carton',
+                                hintText: '6',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: TextFormField(
+                              controller: cartonPackLabel,
+                              decoration: const InputDecoration(
+                                labelText: 'Pack size',
+                                hintText: '6 x 30 eggs',
                               ),
                             ),
                           ),
@@ -1854,6 +1900,15 @@ class _AdminShellState extends State<AdminShell> {
       imageAsset: existing?.imageAsset,
       barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim(),
       internalBarcode: existing?.internalBarcode,
+      cartonBarcode: cartonBarcodeCode(cartonBarcode.text) ??
+          (cartonBarcode.text.trim().isEmpty
+              ? null
+              : cartonBarcode.text.trim()),
+      unitsPerCarton: int.tryParse(unitsPerCarton.text.trim()),
+      cartonPackLabel: cartonPackLabel.text.trim().isEmpty
+          ? null
+          : cartonPackLabel.text.trim(),
+      cartonCostPrice: existing?.cartonCostPrice,
       costPrice: double.tryParse(costPrice.text.trim()),
       isPopular: isPopular,
       popularRank: int.tryParse(popularRank.text.trim()) ?? 999,
@@ -2118,6 +2173,7 @@ class _AdminShellState extends State<AdminShell> {
           !product.category.toLowerCase().contains(query) &&
           !product.locationSearchText.contains(query) &&
           !(product.internalBarcode ?? '').contains(query) &&
+          !(product.cartonBarcode ?? '').contains(query) &&
           !(product.barcode ?? '').toLowerCase().contains(query)) {
         return false;
       }
@@ -2612,7 +2668,8 @@ class _AdminShellState extends State<AdminShell> {
               return product.name.toLowerCase().contains(query) ||
                   product.category.toLowerCase().contains(query) ||
                   (product.barcode ?? '').contains(query) ||
-                  (product.internalBarcode ?? '').contains(query);
+                  (product.internalBarcode ?? '').contains(query) ||
+              (product.cartonBarcode ?? '').contains(query);
             }).toList();
             final customUrl = customImageUrl.text.trim();
             return Padding(

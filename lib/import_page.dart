@@ -22,6 +22,7 @@ import 'app_theme.dart';
 import 'desktop_support.dart';
 import 'bill_parser.dart';
 import 'models.dart';
+import 'operations_models.dart';
 import 'product_thumb.dart';
 import 'ocr/ocr_service.dart';
 import 'store.dart';
@@ -694,6 +695,20 @@ class _ImportPageState extends State<ImportPage> {
     lastCode = normalized;
     lastCodeAt = now;
     manualCode.text = normalized;
+    // Carton/case barcode (ITF-14 / GS1 GTIN-14, e.g. Pace Farm eggs
+    // 19313715600303): receiving flow, not one retail unit.
+    final carton = cartonBarcodeCode(raw);
+    if (carton != null) {
+      manualCode.text = carton;
+      lastCode = carton;
+      setState(() {
+        foundProduct = null;
+        unknownCode = null;
+        unknownRawCode = null;
+      });
+      await _openCartonSheet(carton, wasScanning: wasScanning);
+      return;
+    }
     final product = store.productByBarcode(normalized);
     setState(() {
       foundProduct = product;
@@ -824,6 +839,647 @@ class _ImportPageState extends State<ImportPage> {
         ),
       ],
     );
+  }
+
+  /// Carton receiving: scan a supplier carton (ITF-14/GTIN-14),
+  /// link it to a retail product (or create one), enter units per
+  /// carton + cartons received, and stock goes up by the total
+  /// retail units. The carton barcode and pack size are saved on
+  /// the product, so the next scan of the same carton is quick.
+  Future<void> _openCartonSheet(
+    String carton, {
+    required bool wasScanning,
+  }) async {
+    if (sheetOpen || !mounted) return;
+    sheetOpen = true;
+    final retail = retailBarcodeFromCarton(carton);
+    final knownCarton = store.productByCartonBarcode(carton);
+    final retailMatch = knownCarton ?? store.productByBarcode(retail);
+    var sheetBranch = branchId;
+    var cartons = 1;
+    var busy = false;
+    String? error;
+    DateTime? expiry;
+    // Link existing product, or create a new retail product.
+    var linkExisting = retailMatch != null;
+    Product? selected = retailMatch;
+    final search = TextEditingController();
+    final isPaceEggs = carton == '19313715600303';
+    final name = TextEditingController(
+      text: isPaceEggs ? 'Pace Farm Large Eggs' : '',
+    );
+    final unit = TextEditingController(text: isPaceEggs ? '30 eggs' : '');
+    final sell = TextEditingController();
+    var category = isPaceEggs
+        ? 'Dairy & Fresh'
+        : (store.activeCategoryNames.isEmpty
+            ? kCategories.first
+            : store.activeCategoryNames.first);
+    final unitsPerCarton = TextEditingController(
+      text: '${knownCarton?.unitsPerCarton ?? (isPaceEggs ? 6 : '')}',
+    );
+    final packLabel = TextEditingController(
+      text: knownCarton?.cartonPackLabel ??
+          (isPaceEggs ? '6 x 30 eggs' : ''),
+    );
+    final costPerCarton = TextEditingController(
+      text: knownCarton?.cartonCostPrice?.toStringAsFixed(2) ?? '',
+    );
+    final startLocation = retailMatch?.locationAt(sheetBranch);
+    final aisle = TextEditingController(
+      text: (startLocation?.aisle.isNotEmpty ?? false)
+          ? startLocation!.aisle
+          : newAisle.text,
+    );
+    final rack = TextEditingController(
+      text: (startLocation?.rack.isNotEmpty ?? false)
+          ? startLocation!.rack
+          : newRack.text,
+    );
+    final shelf = TextEditingController(
+      text: (startLocation?.shelf.isNotEmpty ?? false)
+          ? startLocation!.shelf
+          : newShelf.text,
+    );
+
+    int unitsValue() => int.tryParse(unitsPerCarton.text.trim()) ?? 0;
+    double? costValue() {
+      final text = costPerCarton.text.trim();
+      return text.isEmpty ? null : double.tryParse(text);
+    }
+
+    final continueScanning = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final units = unitsValue();
+            final totalUnits = cartons * units;
+            final cost = costValue();
+            final query = search.text.trim().toLowerCase();
+            final matches = query.isEmpty
+                ? const <Product>[]
+                : store.products
+                    .where((product) =>
+                        product.name.toLowerCase().contains(query) ||
+                        product.category.toLowerCase().contains(query) ||
+                        (product.barcode ?? '').contains(query) ||
+                        (product.cartonBarcode ?? '').contains(query))
+                    .take(6)
+                    .toList();
+
+            Future<void> save(bool continueAfterSave) async {
+              if (busy) return;
+              String? validation;
+              if (units <= 0) {
+                validation = 'Enter units per carton (retail packs '
+                    'inside one carton).';
+              } else if (costPerCarton.text.trim().isNotEmpty &&
+                  (cost == null || cost < 0 || !cost.isFinite)) {
+                validation = 'Enter a valid cost per carton, or leave '
+                    'it blank.';
+              } else if (linkExisting && selected == null) {
+                validation = 'Search and select the existing product '
+                    'to link this carton to.';
+              } else if (!linkExisting && name.text.trim().isEmpty) {
+                validation = 'Enter the retail product name.';
+              } else if (!linkExisting &&
+                  (double.tryParse(sell.text.trim()) ?? 0) <= 0) {
+                validation = 'Enter selling price per retail unit.';
+              }
+              if (validation != null) {
+                setSheetState(() => error = validation);
+                return;
+              }
+              setSheetState(() {
+                busy = true;
+                error = null;
+              });
+              final location = StoreLocation(
+                aisle: aisle.text.trim(),
+                rack: rack.text.trim(),
+                shelf: shelf.text.trim(),
+              );
+              Product product;
+              String? saveError;
+              if (linkExisting) {
+                product = selected!;
+                saveError = await store.receiveCarton(
+                  product: product,
+                  branchId: sheetBranch,
+                  cartonBarcode: carton,
+                  cartons: cartons,
+                  unitsPerCarton: units,
+                  cartonPackLabel: packLabel.text,
+                  costPerCarton: cost,
+                  expiryDate: expiry,
+                  location: location,
+                );
+              } else {
+                final result = await store.createProductFromScan(
+                  barcode: retail,
+                  name: name.text,
+                  category: category,
+                  unit: unit.text,
+                  sellingPrice: double.parse(sell.text.trim()),
+                  costPrice:
+                      cost == null ? null : cost / units,
+                  branchId: sheetBranch,
+                  qty: totalUnits,
+                  location: location,
+                  cartonBarcode: carton,
+                  unitsPerCarton: units,
+                  cartonPackLabel: packLabel.text,
+                  cartonCostPrice: cost,
+                );
+                product = result.$1;
+                saveError = result.$2;
+                if (saveError == null && expiry != null) {
+                  // Expiry tracking only; stock already added above.
+                  await store.addStockBatch(StockBatch(
+                    id: 'batch-${DateTime.now().microsecondsSinceEpoch}',
+                    productId: product.id,
+                    productName: product.name,
+                    branchId: sheetBranch,
+                    batchCode:
+                        'CARTON-${expiry!.year}-${expiry!.month.toString().padLeft(2, '0')}-${expiry!.day.toString().padLeft(2, '0')}',
+                    expiryDate: expiry!,
+                    qty: totalUnits,
+                  ));
+                }
+              }
+              if (!sheetContext.mounted) return;
+              if (saveError != null) {
+                setSheetState(() {
+                  busy = false;
+                  error = saveError;
+                });
+                return;
+              }
+              if (mounted) {
+                setState(() {
+                  branchId = sheetBranch;
+                  newAisle.text = aisle.text;
+                  newRack.text = rack.text;
+                  newShelf.text = shelf.text;
+                  sessionLog.insert(
+                    0,
+                    'Carton: $cartons x $units = +$totalUnits '
+                    '${product.name} to ${branchById(sheetBranch).name} '
+                    '(stock now ${product.stockAt(sheetBranch)})',
+                  );
+                  manualCode.clear();
+                  lastCode = null;
+                });
+              }
+              Navigator.of(sheetContext).pop(continueAfterSave);
+            }
+
+            Widget numberField(
+              TextEditingController controller,
+              String label, {
+              String? hint,
+              bool decimal = false,
+            }) {
+              return TextField(
+                controller: controller,
+                keyboardType: TextInputType.numberWithOptions(
+                  decimal: decimal,
+                ),
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.allow(
+                    RegExp(decimal ? r'[0-9.]' : r'[0-9]'),
+                  ),
+                ],
+                onChanged: (_) => setSheetState(() {}),
+                decoration: InputDecoration(labelText: label, hintText: hint),
+              );
+            }
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 680,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          const CircleAvatar(
+                            backgroundColor: Color(0xFFF3E8C8),
+                            child:
+                                Icon(Icons.inventory_2_outlined, color: kGreen),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  knownCarton != null
+                                      ? 'Carton found - receive stock'
+                                      : 'New carton - link or create item',
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                    color: kGreen,
+                                  ),
+                                ),
+                                Text(
+                                  'Carton barcode $carton · retail barcode '
+                                  '$retail',
+                                  style: const TextStyle(color: kMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close',
+                            onPressed: busy
+                                ? null
+                                : () => Navigator.of(context).pop(),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (knownCarton != null)
+                        Card(
+                          child: ListTile(
+                            leading: ProductThumb(product: knownCarton, size: 42),
+                            title: Text(
+                              knownCarton.name,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w900),
+                            ),
+                            subtitle: Text(
+                              '${knownCarton.category} · ${knownCarton.unit}'
+                              '${knownCarton.cartonLabel.isEmpty ? '' : '\n${knownCarton.cartonLabel}'}',
+                            ),
+                          ),
+                        )
+                      else ...<Widget>[
+                        SegmentedButton<bool>(
+                          segments: const <ButtonSegment<bool>>[
+                            ButtonSegment<bool>(
+                              value: true,
+                              icon: Icon(Icons.link),
+                              label: Text('Link existing'),
+                            ),
+                            ButtonSegment<bool>(
+                              value: false,
+                              icon: Icon(Icons.add_box_outlined),
+                              label: Text('Create new'),
+                            ),
+                          ],
+                          selected: <bool>{linkExisting},
+                          onSelectionChanged: (value) => setSheetState(
+                              () => linkExisting = value.first),
+                        ),
+                        const SizedBox(height: 10),
+                        if (linkExisting) ...<Widget>[
+                          if (selected != null)
+                            Card(
+                              child: ListTile(
+                                leading:
+                                    ProductThumb(product: selected!, size: 42),
+                                title: Text(
+                                  selected!.name,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w900),
+                                ),
+                                subtitle: Text(
+                                  '${selected!.category} · ${selected!.unit} · '
+                                  '${money(selected!.price)}',
+                                ),
+                                trailing: IconButton(
+                                  tooltip: 'Change product',
+                                  onPressed: () =>
+                                      setSheetState(() => selected = null),
+                                  icon: const Icon(Icons.swap_horiz),
+                                ),
+                              ),
+                            )
+                          else ...<Widget>[
+                            TextField(
+                              controller: search,
+                              autofocus: true,
+                              onChanged: (_) => setSheetState(() {}),
+                              decoration: const InputDecoration(
+                                labelText: 'Search existing product',
+                                hintText: 'Name, category or barcode',
+                                prefixIcon: Icon(Icons.search, color: kGreen),
+                              ),
+                            ),
+                            for (final product in matches)
+                              ListTile(
+                                dense: true,
+                                leading:
+                                    ProductThumb(product: product, size: 36),
+                                title: Text(product.name),
+                                subtitle: Text(
+                                  '${product.category} · ${product.unit}',
+                                ),
+                                onTap: () =>
+                                    setSheetState(() => selected = product),
+                              ),
+                            if (query.isNotEmpty && matches.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 8),
+                                child: Text(
+                                  'No matching product. Use Create new.',
+                                  style: TextStyle(color: kMuted),
+                                ),
+                              ),
+                          ],
+                        ] else ...<Widget>[
+                          TextField(
+                            controller: name,
+                            autofocus: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Retail product name *',
+                              hintText: 'Example: Pace Farm Large Eggs',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                flex: 3,
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey<String>(category),
+                                  initialValue: category,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Category'),
+                                  items: _categoryItems(category),
+                                  onChanged: (value) {
+                                    if (value != null) {
+                                      setSheetState(() => category = value);
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: unit,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Retail unit',
+                                    hintText: '30 eggs',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 2,
+                                child: numberField(
+                                  sell,
+                                  'Sell A\$ / unit *',
+                                  decimal: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Expanded(
+                            child: numberField(
+                              unitsPerCarton,
+                              'Units per carton *',
+                              hint: '6',
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: packLabel,
+                              decoration: const InputDecoration(
+                                labelText: 'Pack size',
+                                hintText: '6 x 30 eggs',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: numberField(
+                              costPerCarton,
+                              'Cost A\$ / carton',
+                              decimal: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          const Text(
+                            'Cartons received',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          const Spacer(),
+                          _qtyStepper(
+                            value: cartons,
+                            onChanged: (value) =>
+                                setSheetState(() => cartons = value),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEAF3EC),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          units <= 0
+                              ? 'Enter units per carton to see total stock.'
+                              : '$cartons carton(s) x $units units = '
+                                  '+$totalUnits retail units'
+                                  '${cost == null ? '' : ' · cost ${money(cost / units)} per unit'}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: kGreen,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _sheetBranchSelector(
+                        sheetBranch,
+                        (value) => setSheetState(() => sheetBranch = value),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      final picked = await showDatePicker(
+                                        context: context,
+                                        initialDate: expiry ??
+                                            DateTime.now()
+                                                .add(const Duration(days: 14)),
+                                        firstDate: DateTime.now()
+                                            .subtract(const Duration(days: 1)),
+                                        lastDate: DateTime.now()
+                                            .add(const Duration(days: 3650)),
+                                      );
+                                      if (picked != null) {
+                                        setSheetState(() => expiry = picked);
+                                      }
+                                    },
+                              icon: const Icon(Icons.event_outlined),
+                              label: Text(
+                                expiry == null
+                                    ? 'Expiry date (optional)'
+                                    : 'Expires ${expiry!.day}/${expiry!.month}/${expiry!.year}',
+                              ),
+                            ),
+                          ),
+                          if (expiry != null)
+                            IconButton(
+                              tooltip: 'Clear expiry',
+                              onPressed: () =>
+                                  setSheetState(() => expiry = null),
+                              icon: const Icon(Icons.clear),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Store location for selected branch (optional)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          color: kGreen,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              controller: aisle,
+                              decoration: const InputDecoration(
+                                labelText: 'Aisle no.',
+                                hintText: '3',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: rack,
+                              decoration: const InputDecoration(
+                                labelText: 'Rack no.',
+                                hintText: 'R2',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: shelf,
+                              decoration: const InputDecoration(
+                                labelText: 'Shelf no.',
+                                hintText: 'S1',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (error != null) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Text(
+                          error!,
+                          style: const TextStyle(
+                            color: Colors.red,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: busy ? null : () => save(false),
+                              child: const Text('Receive carton'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              onPressed: busy ? null : () => save(true),
+                              icon: busy
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.qr_code_scanner),
+                              label: const Text('Receive & continue scanning'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    sheetOpen = false;
+    for (final controller in <TextEditingController>[
+      search,
+      name,
+      unit,
+      sell,
+      unitsPerCarton,
+      packLabel,
+      costPerCarton,
+      aisle,
+      rack,
+      shelf,
+    ]) {
+      controller.dispose();
+    }
+    if (!mounted) return;
+    if (continueScanning == true) {
+      _snack('Carton received. Ready for next scan.');
+      await _restartCamera();
+    } else if (continueScanning == false) {
+      _snack('Carton received and stock added.');
+    }
   }
 
   Future<void> _openExistingProductSheet(
@@ -1526,7 +2182,8 @@ class _ImportPageState extends State<ImportPage> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Scan a pack or carton. Existing items open quick stock; '
+          'Scan a pack or a supplier carton (ITF-14). Cartons open '
+          'carton receiving; existing items open quick stock; '
           'new items open a short create form and the camera stops '
           'until you save.',
           style: TextStyle(color: kMuted),

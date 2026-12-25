@@ -375,7 +375,7 @@ String? scannedGtin14Code(String? value) {
   return null;
 }
 
-bool _isValidGtin14(String code) {
+bool isValidGtin14(String code) {
   if (!RegExp(r'^\d{14}$').hasMatch(code)) return false;
   var sum = 0;
   for (var i = 0; i < 13; i++) {
@@ -397,7 +397,7 @@ String normalizeBarcodeCode(String? value) {
   final code = (value ?? '').trim();
   if (code.isEmpty) return '';
   final gtin14 = scannedGtin14Code(code);
-  if (gtin14 != null && _isValidGtin14(gtin14)) {
+  if (gtin14 != null && isValidGtin14(gtin14)) {
     final retailBody = gtin14.substring(1, 13);
     return '$retailBody${ean13CheckDigit(retailBody)}';
   }
@@ -406,6 +406,24 @@ String normalizeBarcodeCode(String? value) {
   if (RegExp(r'^\d+$').hasMatch(digitsOnly)) return digitsOnly;
   return withoutAim.toUpperCase();
 }
+
+/// Carton/case barcode (ITF-14 / GS1 GTIN-14) from scanner output,
+/// or null when the scan is an ordinary retail pack. The full 14
+/// digits are kept: converting to retail EAN-13 would lose which
+/// carton size was received (e.g. Pace Farm eggs 19313715600303,
+/// 6 trays x 30 eggs).
+String? cartonBarcodeCode(String? value) {
+  final gtin14 = scannedGtin14Code(value);
+  if (gtin14 == null || !isValidGtin14(gtin14)) return null;
+  // Packaging indicator 0 means the GTIN-14 is just a padded retail
+  // GTIN-13, not a carton.
+  if (gtin14.startsWith('0')) return null;
+  return gtin14;
+}
+
+/// Retail EAN-13 inside a carton GTIN-14, for product lookup/creation.
+String retailBarcodeFromCarton(String cartonCode) =>
+    normalizeBarcodeCode(cartonCode);
 
 bool barcodeCodesMatch(String? a, String? b) {
   final left = normalizeBarcodeCode(a);
@@ -572,6 +590,10 @@ class Product {
     this.imageAsset,
     this.barcode,
     this.internalBarcode,
+    this.cartonBarcode,
+    this.unitsPerCarton,
+    this.cartonPackLabel,
+    this.cartonCostPrice,
     this.costPrice,
     this.isPopular = false,
     this.popularRank = 999,
@@ -627,6 +649,37 @@ class Product {
   /// [generateInternalBarcode]). Separate from the manufacturer code
   /// so sticking our label never overwrites the pack barcode.
   String? internalBarcode;
+
+  /// Supplier carton/case barcode (ITF-14 / GS1 GTIN-14), separate
+  /// from the retail pack barcode. Scanning it in Import stock opens
+  /// carton receiving instead of adding one retail unit.
+  /// Firestore: `cartonBarcode`.
+  String? cartonBarcode;
+
+  /// Retail units inside one carton, e.g. 6 trays in a 6 x 30 eggs
+  /// carton. Firestore: `unitsPerCarton`.
+  int? unitsPerCarton;
+
+  /// Human pack size printed on the carton, e.g. '6 x 30 eggs'.
+  /// Firestore: `cartonPackLabel`.
+  String? cartonPackLabel;
+
+  /// Last cost paid per carton. Firestore: `cartonCostPrice`.
+  double? cartonCostPrice;
+
+  bool get hasCarton =>
+      cartonBarcode != null && cartonBarcode!.trim().isNotEmpty;
+
+  String get cartonLabel {
+    if (!hasCarton) return '';
+    final pack = cartonPackLabel?.trim() ?? '';
+    final units = unitsPerCarton ?? 0;
+    return <String>[
+      if (pack.isNotEmpty) pack,
+      if (units > 0) '$units units/carton',
+      'carton $cartonBarcode',
+    ].join(' · ');
+  }
 
   String? get manufacturerBarcode => barcode;
   String? get labelBarcode =>
@@ -714,6 +767,10 @@ class Product {
         'barcode': barcode,
         'manufacturerBarcode': barcode,
         'internalBarcode': internalBarcode,
+        'cartonBarcode': cartonBarcode,
+        'unitsPerCarton': unitsPerCarton,
+        'cartonPackLabel': cartonPackLabel,
+        'cartonCostPrice': cartonCostPrice,
         'costPrice': costPrice,
         'isPopular': isPopular,
         'popularRank': popularRank,
@@ -769,6 +826,10 @@ class Product {
       imageAsset: map['imageAsset']?.toString(),
       barcode: (map['manufacturerBarcode'] ?? map['barcode'])?.toString(),
       internalBarcode: map['internalBarcode']?.toString(),
+      cartonBarcode: map['cartonBarcode']?.toString(),
+      unitsPerCarton: (map['unitsPerCarton'] as num?)?.toInt(),
+      cartonPackLabel: map['cartonPackLabel']?.toString(),
+      cartonCostPrice: (map['cartonCostPrice'] as num?)?.toDouble(),
       costPrice: (map['costPrice'] as num?)?.toDouble(),
       isPopular: map['isPopular'] == true,
       popularRank: (map['popularRank'] as num?)?.toInt() ?? 999,
