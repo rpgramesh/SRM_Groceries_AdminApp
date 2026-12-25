@@ -12,6 +12,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -104,11 +105,35 @@ class _ImportPageState extends State<ImportPage> {
   final TextEditingController billText = TextEditingController();
   final List<_ReviewRow> rows = <_ReviewRow>[];
 
-  // Barcode state.
-  final MobileScannerController scanner = MobileScannerController();
+  // Barcode state. Retail formats only (plus ITF for supplier carton
+  // ITF-14 codes): leaving QR/Aztec/PDF417 enabled makes the web decoder
+  // try every symbology on every frame, slower and less reliable for
+  // thin EAN-13 shelf-label bars.
+  final MobileScannerController scanner = MobileScannerController(
+    facing: CameraFacing.back,
+    formats: const <BarcodeFormat>[
+      BarcodeFormat.ean13,
+      BarcodeFormat.ean8,
+      BarcodeFormat.upcA,
+      BarcodeFormat.upcE,
+      BarcodeFormat.code128,
+      BarcodeFormat.code39,
+      BarcodeFormat.itf,
+    ],
+    detectionSpeed: DetectionSpeed.normal,
+    detectionTimeoutMs: 100,
+    // Android default is only 640x480, too blurry for thin bars; newer
+    // web builds use this as the ideal-resolution hint.
+    cameraResolution: const Size(1920, 1080),
+    autoZoom: true,
+  );
   final TextEditingController manualCode = TextEditingController();
   bool showScanner = false;
   bool continuous = true;
+  bool torchOn = false;
+  double zoomScale = 0;
+  bool showSlowTips = false;
+  Timer? _slowTimer;
   String? lastCode;
   DateTime? lastCodeAt;
   Product? foundProduct;
@@ -149,6 +174,7 @@ class _ImportPageState extends State<ImportPage> {
     for (final row in rows) {
       row.dispose();
     }
+    _slowTimer?.cancel();
     scanner.dispose();
     manualCode.dispose();
     newName.dispose();
@@ -656,9 +682,26 @@ class _ImportPageState extends State<ImportPage> {
 
   // ---------- Barcode scan ----------
 
+  void _armSlowTips() {
+    _slowTimer?.cancel();
+    showSlowTips = false;
+    _slowTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted && showScanner && !sheetOpen) {
+        setState(() => showSlowTips = true);
+      }
+    });
+  }
+
   Future<void> _stopCamera() async {
+    _slowTimer?.cancel();
     if (!showScanner) return;
-    if (mounted) setState(() => showScanner = false);
+    if (mounted) {
+      setState(() {
+        showScanner = false;
+        torchOn = false;
+        showSlowTips = false;
+      });
+    }
     try {
       await scanner.stop();
     } catch (_) {
@@ -668,7 +711,12 @@ class _ImportPageState extends State<ImportPage> {
 
   Future<void> _restartCamera() async {
     if (!mounted || !cameraScannerSupported) return;
-    setState(() => showScanner = true);
+    setState(() {
+      showScanner = true;
+      torchOn = false;
+      zoomScale = 0;
+    });
+    _armSlowTips();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         await scanner.start();
@@ -676,6 +724,116 @@ class _ImportPageState extends State<ImportPage> {
         // MobileScanner also starts when its preview is mounted.
       }
     });
+  }
+
+  Future<void> _toggleTorch() async {
+    try {
+      await scanner.toggleTorch();
+      if (mounted) setState(() => torchOn = !torchOn);
+    } catch (_) {
+      _snack(
+        'Torch is not available in this browser. '
+        'Move to brighter light instead.',
+      );
+    }
+  }
+
+  Future<void> _setZoom(double value) async {
+    setState(() => zoomScale = value);
+    try {
+      await scanner.setZoomScale(value);
+    } catch (_) {
+      // Zoom is not exposed to web video tracks in most browsers;
+      // moving the phone is the reliable control there.
+    }
+  }
+
+  Future<void> _focusAt(Offset local, Size size) async {
+    if (size.width <= 0 || size.height <= 0) return;
+    try {
+      await scanner.setFocusPoint(
+        Offset(local.dx / size.width, local.dy / size.height),
+      );
+    } catch (_) {
+      // Tap-to-focus is native-only; web autofocus keeps running.
+    }
+  }
+
+  Rect _scanWindow(Size size) {
+    // Wide and short, matching an EAN-13 label: the whole barcode plus
+    // its white quiet zones must sit inside. Native platforms use this
+    // as the real scan window; on web it is the visual guide only
+    // (mobile_scanner does not support scanWindow on web), so the
+    // guide is deliberately generous rather than restrictive.
+    return Rect.fromCenter(
+      center: Offset(size.width / 2, size.height / 2),
+      width: size.width * 0.92,
+      height: 150,
+    );
+  }
+
+  Widget _scanOverlay(BuildContext context, BoxConstraints constraints) {
+    final size = constraints.biggest;
+    final window = _scanWindow(size);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (details) => _focusAt(details.localPosition, size),
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: CustomPaint(painter: _AdminScanGuidePainter(window)),
+          ),
+          Positioned(
+            left: 12,
+            right: 12,
+            top: 10,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.68),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text(
+                  'ONE barcode only - whole barcode + white edges in frame',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 10,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.68),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text(
+                  'Cover other labels - move back 15-20 cm - tap to focus',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 12.5),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _handleCode(String code, {bool fromCamera = false}) async {
@@ -2216,31 +2374,128 @@ class _ImportPageState extends State<ImportPage> {
         if (showScanner && cameraScannerSupported) ...<Widget>[
           const SizedBox(height: 12),
           ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              height: 280,
-              child: MobileScanner(
-                controller: scanner,
-                onDetect: (capture) {
-                  for (final barcode in capture.barcodes) {
-                    final value = barcode.rawValue;
-                    if (value != null && value.trim().isNotEmpty) {
-                      unawaited(_handleCode(value, fromCamera: true));
-                      break;
-                    }
-                  }
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              height: 340,
+              color: Colors.black,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = constraints.biggest;
+                  return MobileScanner(
+                    controller: scanner,
+                    // Contain, not the default cover: cover crops the
+                    // preview edges, so a barcode can look complete on
+                    // screen while its left guard bars are outside the
+                    // camera frame and can never decode.
+                    fit: BoxFit.contain,
+                    scanWindow: _scanWindow(size),
+                    overlayBuilder: _scanOverlay,
+                    errorBuilder: (context, error) => Container(
+                      color: Colors.white,
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          const Icon(
+                            Icons.no_photography_outlined,
+                            size: 42,
+                            color: kGreen,
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Camera is not available or permission was '
+                            'denied. Allow camera access, or type the '
+                            'KF barcode number below.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: kMuted),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            error.errorCode.name,
+                            style: const TextStyle(
+                              color: kMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    onDetect: (capture) {
+                      for (final barcode in capture.barcodes) {
+                        final value = barcode.rawValue;
+                        if (value != null && value.trim().isNotEmpty) {
+                          unawaited(_handleCode(value, fromCamera: true));
+                          break;
+                        }
+                      }
+                    },
+                  );
                 },
               ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.only(top: 6),
-            child: Text(
-              'Keep the whole barcode in view. Camera stops as soon as '
-              'an item is found or a new-item form opens.',
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              IconButton.filledTonal(
+                tooltip: torchOn ? 'Torch off' : 'Torch on',
+                onPressed: _toggleTorch,
+                icon: Icon(
+                  torchOn ? Icons.flashlight_on : Icons.flashlight_off,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.zoom_in, color: kGreen),
+              Expanded(
+                child: Slider(
+                  value: zoomScale,
+                  max: 0.6,
+                  divisions: 12,
+                  label: 'Zoom',
+                  onChanged: _setZoom,
+                ),
+              ),
+              TextButton(
+                onPressed: () => _setZoom(0),
+                child: const Text('Reset'),
+              ),
+            ],
+          ),
+          if (kIsWeb)
+            const Text(
+              'Torch and zoom depend on the browser; if they do nothing, '
+              'use brighter light and move the phone back until the '
+              'bars look sharp.',
               style: TextStyle(color: kMuted, fontSize: 12.5),
             ),
-          ),
+          if (showSlowTips) ...<Widget>[
+            const SizedBox(height: 10),
+            Card(
+              color: const Color(0xFFFFF4D6),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Icon(Icons.lightbulb_outline, color: kGold),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Still scanning? 1) Show ONE barcode only - '
+                        'cover or move away from the other labels. '
+                        '2) Move back 15-20 cm so the whole barcode '
+                        'and white edges fit inside the gold frame; a '
+                        'cropped or angled label cannot decode. '
+                        '3) Hold straight and steady, tap the barcode '
+                        'to focus, avoid glare. Or type the KF number '
+                        'below - it is printed under the bars.',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
         const SizedBox(height: 14),
         Row(
@@ -2248,8 +2503,12 @@ class _ImportPageState extends State<ImportPage> {
             Expanded(
               child: TextField(
                 controller: manualCode,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
-                  labelText: 'Barcode (type or paste)',
+                  labelText: 'Or type KF / barcode number',
+                  hintText: 'e.g. 2008990209005',
+                  helperText: 'Printed under the bars - fastest if camera is blurry',
                   prefixIcon: Icon(Icons.barcode_reader, color: kGreen),
                 ),
                 onSubmitted: (value) => unawaited(_handleCode(value)),
@@ -2258,7 +2517,7 @@ class _ImportPageState extends State<ImportPage> {
             const SizedBox(width: 10),
             FilledButton(
               onPressed: () => unawaited(_handleCode(manualCode.text)),
-              child: const Text('Look up'),
+              child: const Text('Look up code'),
             ),
           ],
         ),
@@ -2368,4 +2627,61 @@ class _ImportPageState extends State<ImportPage> {
       ),
     );
   }
+}
+
+
+/// Dimmed surround with gold corner brackets and a centre line, so
+/// staff can see exactly where the one whole barcode must sit.
+class _AdminScanGuidePainter extends CustomPainter {
+  const _AdminScanGuidePainter(this.window);
+
+  final Rect window;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final surround = Path()
+      ..addRect(Offset.zero & size)
+      ..addRRect(
+        RRect.fromRectAndRadius(window, const Radius.circular(16)),
+      )
+      ..fillType = PathFillType.evenOdd;
+    canvas.drawPath(
+      surround,
+      Paint()..color = Colors.black.withValues(alpha: 0.45),
+    );
+
+    final corner = Paint()
+      ..color = kGold
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    const len = 30.0;
+    final r = window;
+    canvas.drawLine(Offset(r.left, r.top + len), Offset(r.left, r.top), corner);
+    canvas.drawLine(Offset(r.left, r.top), Offset(r.left + len, r.top), corner);
+    canvas.drawLine(
+        Offset(r.right - len, r.top), Offset(r.right, r.top), corner);
+    canvas.drawLine(
+        Offset(r.right, r.top), Offset(r.right, r.top + len), corner);
+    canvas.drawLine(
+        Offset(r.right, r.bottom - len), Offset(r.right, r.bottom), corner);
+    canvas.drawLine(
+        Offset(r.right, r.bottom), Offset(r.right - len, r.bottom), corner);
+    canvas.drawLine(
+        Offset(r.left + len, r.bottom), Offset(r.left, r.bottom), corner);
+    canvas.drawLine(
+        Offset(r.left, r.bottom), Offset(r.left, r.bottom - len), corner);
+
+    canvas.drawLine(
+      Offset(r.left + 14, r.center.dy),
+      Offset(r.right - 14, r.center.dy),
+      Paint()
+        ..color = const Color(0xFFE5484D).withValues(alpha: 0.85)
+        ..strokeWidth = 2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_AdminScanGuidePainter oldDelegate) =>
+      oldDelegate.window != window;
 }
