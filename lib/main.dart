@@ -1526,8 +1526,23 @@ class _AdminShellState extends State<AdminShell> {
                                 decimal: true,
                               ),
                               decoration: const InputDecoration(
-                                labelText: 'Old price (optional)',
+                                labelText: 'Old / compare price A\$ (optional)',
+                                helperText:
+                                    'Struck through + Save amount on '
+                                    'scan and shelf label',
                               ),
+                              validator: (value) {
+                                final text = (value ?? '').trim();
+                                if (text.isEmpty) return null;
+                                final parsed = double.tryParse(text);
+                                final sell =
+                                    double.tryParse(price.text.trim()) ?? 0;
+                                return parsed == null ||
+                                        !parsed.isFinite ||
+                                        parsed <= sell
+                                    ? 'Must be higher than price'
+                                    : null;
+                              },
                             ),
                           ),
                         ],
@@ -1932,6 +1947,37 @@ class _AdminShellState extends State<AdminShell> {
         newQty,
         isNew ? 'Stock received' : 'Correction',
       );
+    }
+    // Shelf label still shows the old price until reprinted.
+    final priceChanged = existing != null &&
+        (existing.price != product.price ||
+            existing.oldPrice != product.oldPrice);
+    if (priceChanged && mounted) {
+      final printNow = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Price changed - print new shelf label?'),
+          content: Text(
+            '${product.name} is now ${money(product.price)}'
+            '${product.hasOldPrice ? ' (was ${money(product.oldPrice!)}, ${product.saveLabel})' : ''}. '
+            'The shelf label in store still shows the old price.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Later'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              icon: const Icon(Icons.print),
+              label: const Text('Print new label'),
+            ),
+          ],
+        ),
+      );
+      if (printNow == true && mounted) {
+        _openBarcodePrint(product);
+      }
     }
   }
 

@@ -33,6 +33,7 @@ Future<bool> printBarcodeLabels({
   required String branchName,
   String branchId = kDefaultBranchId,
   bool showLocation = true,
+  bool showOldPrice = true,
   required String size,
 }) async {
   final bytes = await buildBarcodeLabelsPdf(
@@ -40,6 +41,7 @@ Future<bool> printBarcodeLabels({
     branchName: branchName,
     branchId: branchId,
     showLocation: showLocation,
+    showOldPrice: showOldPrice,
     size: size,
   );
   return Printing.layoutPdf(
@@ -53,6 +55,7 @@ Future<bool> shareBarcodeLabelsPdf({
   required String branchName,
   String branchId = kDefaultBranchId,
   bool showLocation = true,
+  bool showOldPrice = true,
   required String size,
 }) async {
   final bytes = await buildBarcodeLabelsPdf(
@@ -60,6 +63,7 @@ Future<bool> shareBarcodeLabelsPdf({
     branchName: branchName,
     branchId: branchId,
     showLocation: showLocation,
+    showOldPrice: showOldPrice,
     size: size,
   );
   return Printing.sharePdf(
@@ -73,6 +77,7 @@ Future<Uint8List> buildBarcodeLabelsPdf({
   required String branchName,
   String branchId = kDefaultBranchId,
   bool showLocation = true,
+  bool showOldPrice = true,
   required String size,
 }) async {
   final labels = <Product>[
@@ -100,6 +105,7 @@ Future<Uint8List> buildBarcodeLabelsPdf({
                   branchName: branchName,
                   branchId: branchId,
                   showLocation: showLocation,
+                  showOldPrice: showOldPrice,
                   widthMm: 62,
                   heightMm: 36,
                   nameSize: 10,
@@ -130,6 +136,7 @@ Future<Uint8List> buildBarcodeLabelsPdf({
             branchName: branchName,
             branchId: branchId,
             showLocation: showLocation,
+            showOldPrice: showOldPrice,
             widthMm: widthMm - 2.4,
             heightMm: heightMm - 2.4,
             nameSize: size == '38x25' ? 7.5 : 9,
@@ -151,6 +158,7 @@ pw.Widget _pdfLabel(
   required String branchName,
   required String branchId,
   required bool showLocation,
+  bool showOldPrice = true,
   required double widthMm,
   required double heightMm,
   required double nameSize,
@@ -189,10 +197,14 @@ pw.Widget _pdfLabel(
             children: <pw.Widget>[
               pw.SizedBox(
                 width: priceWidthMm * PdfPageFormat.mm,
-                child: pw.FittedBox(
-                  fit: pw.BoxFit.scaleDown,
-                  alignment: pw.Alignment.topLeft,
-                  child: pw.Row(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  mainAxisSize: pw.MainAxisSize.min,
+                  children: <pw.Widget>[
+                    pw.FittedBox(
+                      fit: pw.BoxFit.scaleDown,
+                      alignment: pw.Alignment.topLeft,
+                      child: pw.Row(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: <pw.Widget>[
                       pw.Padding(
@@ -225,8 +237,29 @@ pw.Widget _pdfLabel(
                           ),
                         ),
                       ),
+                      ],
+                      ),
+                    ),
+                    if (showOldPrice && product.hasOldPrice) ...<pw.Widget>[
+                      pw.Text(
+                        money(product.oldPrice!),
+                        style: pw.TextStyle(
+                          fontSize: detailSize + 2,
+                          color: PdfColors.grey700,
+                          fontWeight: pw.FontWeight.bold,
+                          decoration: pw.TextDecoration.lineThrough,
+                        ),
+                      ),
+                      pw.Text(
+                        product.saveLabel,
+                        style: pw.TextStyle(
+                          fontSize: detailSize + 1.5,
+                          color: PdfColor.fromInt(0xFFB3261E),
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
                     ],
-                  ),
+                  ],
                 ),
               ),
               pw.SizedBox(width: 1 * PdfPageFormat.mm),

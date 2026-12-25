@@ -44,6 +44,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   bool _printing = false;
   bool _seededSelection = false;
   bool _showLocation = true;
+  bool _showOldPrice = true;
 
   AdminStore get store => widget.store;
 
@@ -293,6 +294,17 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                 value: _showLocation,
                 activeThumbColor: kGreen,
                 onChanged: (value) => setState(() => _showLocation = value),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show old price + Save on shelf label'),
+                subtitle: const Text(
+                  'When old/compare price is set: struck-through old '
+                  'price and Save amount under the big price.',
+                ),
+                value: _showOldPrice,
+                activeThumbColor: kGreen,
+                onChanged: (value) => setState(() => _showOldPrice = value),
               ),
               const SizedBox(height: 4),
               Row(
@@ -552,10 +564,14 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               children: <Widget>[
                 SizedBox(
                   width: priceWidth,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.topLeft,
-                    child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.topLeft,
+                        child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Padding(
@@ -589,8 +605,30 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                             ),
                           ),
                         ),
+                        ],
+                        ),
+                      ),
+                      if (_showOldPrice && product.hasOldPrice) ...<Widget>[
+                        Text(
+                          money(product.oldPrice!),
+                          style: TextStyle(
+                            fontSize: small ? 13 : 15,
+                            color: Colors.black54,
+                            decoration: TextDecoration.lineThrough,
+                            decorationThickness: 2,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          product.saveLabel,
+                          style: TextStyle(
+                            fontSize: small ? 12 : 14,
+                            color: const Color(0xFFB3261E),
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -765,6 +803,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
         branchName: branchById(_branchId).name,
         branchId: _branchId,
         showLocation: _showLocation,
+        showOldPrice: _showOldPrice,
         size: _size,
       );
       if (!mounted) return;
@@ -801,6 +840,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
         branchName: branchById(_branchId).name,
         branchId: _branchId,
         showLocation: _showLocation,
+        showOldPrice: _showOldPrice,
         size: _size,
       );
       if (!mounted) return;
@@ -830,12 +870,14 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
 
   Future<void> _copySheet() async {
     final buffer = StringBuffer(
-      'Product\tPrice\tUnit price\tSize\tBranch\tStore location\t'
+      'Product\tPrice\tOld price\tSave\tUnit price\tSize\tBranch\tStore location\t'
       'Kisaan barcode\tManufacturer barcode\tQuantity\tLabel size\n',
     );
     for (final product in _scopeChosen) {
       buffer.writeln(
         '${product.name}\t${money(product.price)}\t'
+        '${_showOldPrice && product.hasOldPrice ? money(product.oldPrice!) : ''}\t'
+        '${_showOldPrice && product.hasOldPrice ? product.saveLabel : ''}\t'
         '${unitPriceLabel(product.price, product.unit, name: product.name)}\t${product.unit}\t'
         '${branchById(_branchId).name}\t'
         '${_showLocation ? product.locationLabelAt(_branchId) : ''}\t'

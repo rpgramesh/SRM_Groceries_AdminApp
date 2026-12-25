@@ -145,6 +145,7 @@ class _ImportPageState extends State<ImportPage> {
   final TextEditingController newName = TextEditingController();
   final TextEditingController newUnit = TextEditingController();
   final TextEditingController newSell = TextEditingController();
+  final TextEditingController newOldPrice = TextEditingController();
   final TextEditingController newCost = TextEditingController();
   final TextEditingController newImageUrl = TextEditingController();
   final TextEditingController newAisle = TextEditingController();
@@ -180,6 +181,7 @@ class _ImportPageState extends State<ImportPage> {
     newName.dispose();
     newUnit.dispose();
     newSell.dispose();
+    newOldPrice.dispose();
     newCost.dispose();
     newImageUrl.dispose();
     newAisle.dispose();
@@ -877,6 +879,7 @@ class _ImportPageState extends State<ImportPage> {
         newName.clear();
         newUnit.clear();
         newSell.clear();
+        newOldPrice.clear();
         newCost.clear();
         newImageUrl.clear();
         newCategory = store.activeCategoryNames.isEmpty
@@ -1730,9 +1733,47 @@ class _ImportPageState extends State<ImportPage> {
                                 ),
                               ),
                               Text(
-                                '${product.category} - ${product.unit} - '
-                                '${money(product.price)}',
+                                '${product.category} - ${product.unit}',
                                 style: const TextStyle(color: kMuted),
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: <Widget>[
+                                  Text(
+                                    money(product.price),
+                                    style: const TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w900,
+                                      color: kGreen,
+                                    ),
+                                  ),
+                                  if (product.hasOldPrice) ...<Widget>[
+                                    Text(
+                                      money(product.oldPrice!),
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        color: kMuted,
+                                        decoration:
+                                            TextDecoration.lineThrough,
+                                        decorationThickness: 2,
+                                      ),
+                                    ),
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      backgroundColor:
+                                          const Color(0xFFFFF4D6),
+                                      label: Text(
+                                        product.saveLabel,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFF8A6D00),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ],
                           ),
@@ -1901,6 +1942,8 @@ class _ImportPageState extends State<ImportPage> {
               final sell = double.tryParse(newSell.text.trim()) ?? 0;
               final costText = newCost.text.trim();
               final cost = costText.isEmpty ? null : double.tryParse(costText);
+              final oldText = newOldPrice.text.trim();
+              final oldPrice = oldText.isEmpty ? null : double.tryParse(oldText);
               final imageUrl = newImageUrl.text.trim();
               String? validation;
               if (name.isEmpty) {
@@ -1910,6 +1953,10 @@ class _ImportPageState extends State<ImportPage> {
               } else if (costText.isNotEmpty &&
                   (cost == null || cost < 0 || !cost.isFinite)) {
                 validation = 'Enter a valid cost price, or leave it blank.';
+              } else if (oldText.isNotEmpty &&
+                  (oldPrice == null || !oldPrice.isFinite || oldPrice <= sell)) {
+                validation =
+                    'Old price must be higher than selling price, or blank.';
               } else if (imageUrl.isNotEmpty &&
                   !imageUrl.startsWith('https://') &&
                   !imageUrl.startsWith('http://')) {
@@ -1929,6 +1976,7 @@ class _ImportPageState extends State<ImportPage> {
                 category: newCategory,
                 unit: newUnit.text,
                 sellingPrice: sell,
+                oldPrice: oldPrice,
                 costPrice: cost,
                 imageUrl: imageUrl,
                 branchId: sheetBranch,
@@ -2197,6 +2245,24 @@ class _ImportPageState extends State<ImportPage> {
                             ],
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: newOldPrice,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: <TextInputFormatter>[
+                          FilteringTextInputFormatter.allow(
+                            RegExp(r'[0-9.]'),
+                          ),
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'Old / compare price A\$ (optional)',
+                          helperText:
+                              'Shown struck through with Save amount, '
+                              'e.g. A\$5.00 -> Save A\$0.71',
+                        ),
                       ),
                       const SizedBox(height: 10),
                       _sheetBranchSelector(

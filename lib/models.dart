@@ -667,6 +667,13 @@ class Product {
   /// Last cost paid per carton. Firestore: `cartonCostPrice`.
   double? cartonCostPrice;
 
+  /// Old/compare price shown struck through with a Save amount, e.g.
+  /// A$4.29 now, A$5.00 struck, Save A$0.71. Only when genuinely higher.
+  bool get hasOldPrice =>
+      oldPrice != null && oldPrice!.isFinite && oldPrice! > price;
+  double get saveAmount => hasOldPrice ? oldPrice! - price : 0;
+  String get saveLabel => 'Save ${money(saveAmount)}';
+
   bool get hasCarton =>
       cartonBarcode != null && cartonBarcode!.trim().isNotEmpty;
 

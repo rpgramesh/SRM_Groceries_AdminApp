@@ -2827,6 +2827,7 @@ class AdminStore extends ChangeNotifier {
     required String category,
     required String unit,
     required double sellingPrice,
+    double? oldPrice,
     double? costPrice,
     String? imageUrl,
     required String branchId,
@@ -2843,6 +2844,7 @@ class AdminStore extends ChangeNotifier {
       category: category,
       unit: unit.trim(),
       price: sellingPrice,
+      oldPrice: oldPrice,
       stockByBranch: <String, int>{'cobblebank': 0, 'delahey': 0},
       locationByBranch: <String, StoreLocation>{
         for (final id in kAllBranchIds)
