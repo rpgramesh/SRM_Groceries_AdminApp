@@ -40,6 +40,9 @@ rules_version = '2';
 //   methods; staff write. Stripe secret/Zeller/Square tokens stay
 //   on a server only.
 // - gift_cards/promo_codes/referrals/notifications/reviews: parity v26.
+// - customer_notifications: targeted in-app alerts (back in stock);
+//   only the named customer or staff can read them. Push/email are
+//   not configured yet and are never claimed as sent.
 // - back_in_stock_requests/suppliers/purchase_orders/stock_batches/
 //   price_history/audit_log: smart features + operations v28.
 // - A manager creates staff documents manually in Firebase Console first.
@@ -189,6 +192,23 @@ service cloud.firestore {
       allow read: if resource.data.isActive == true || isStaff();
       allow create, update, delete: if isStaff();
     }
+    match /customer_notifications/{id} {
+      allow read: if isStaff()
+        || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow create, delete: if isStaff();
+      // The customer may only mark their own alert read; staff may
+      // update it when completing the related request.
+      allow update: if isStaff()
+        || (signedIn()
+          && resource.data.customerId == request.auth.uid
+          && request.resource.data.customerId == resource.data.customerId
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.productId == resource.data.productId
+          && request.resource.data.branchId == resource.data.branchId
+          && request.resource.data.requestId == resource.data.requestId
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['isRead', 'readAt', 'updatedAt']));
+    }
     match /reviews/{id} {
       allow read: if resource.data.status == 'approved' || isStaff() || (signedIn() && resource.data.customerId == request.auth.uid);
       allow create: if signedIn() && request.resource.data.customerId == request.auth.uid;
@@ -201,7 +221,21 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.customerId == request.auth.uid
         && request.resource.data.branchId in ['cobblebank', 'delahey']
         && request.resource.data.status == 'waiting';
-      allow update, delete: if isStaff();
+      // Staff auto-notify when stock returns. The customer may only
+      // re-arm their own request for a later sell-out, or complete it
+      // after ordering; identity/product/branch cannot change.
+      allow update: if isStaff()
+        || (signedIn()
+          && resource.data.customerId == request.auth.uid
+          && request.resource.data.customerId == resource.data.customerId
+          && request.resource.data.productId == resource.data.productId
+          && request.resource.data.branchId == resource.data.branchId
+          && request.resource.data.status in ['waiting', 'completed']
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'email', 'productName', 'createdAt',
+              'notifiedAt', 'notificationId', 'stockAtNotification',
+              'completedAt', 'completedOrderId', 'updatedAt']));
+      allow delete: if isStaff();
     }
     match /suppliers/{id} {
       allow read, create, update, delete: if isStaff();

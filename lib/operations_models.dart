@@ -363,8 +363,11 @@ class BackInStockRequest {
     required this.branchId,
     required this.customerId,
     required this.email,
-    this.status = 'pending',
+    this.status = 'waiting',
     DateTime? createdAt,
+    this.notifiedAt,
+    this.notificationId = '',
+    this.completedAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
@@ -374,11 +377,16 @@ class BackInStockRequest {
   final String customerId;
   final String email;
 
-  /// pending | notified
+  /// waiting (legacy: pending) | notified | completed
   String status;
   final DateTime createdAt;
+  DateTime? notifiedAt;
+  String notificationId;
+  DateTime? completedAt;
 
-  bool get isPending => status != 'notified';
+  bool get isPending => status == 'waiting' || status == 'pending';
+  bool get isNotified => status == 'notified';
+  bool get isCompleted => status == 'completed';
 
   Map<String, dynamic> toMap() => <String, dynamic>{
         'productId': productId,
@@ -388,6 +396,9 @@ class BackInStockRequest {
         'email': email,
         'status': status,
         'createdAt': createdAt.toUtc().toIso8601String(),
+        'notifiedAt': notifiedAt?.toUtc().toIso8601String(),
+        'notificationId': notificationId,
+        'completedAt': completedAt?.toUtc().toIso8601String(),
       };
 
   factory BackInStockRequest.fromMap(String id, Map<String, dynamic> map) =>
@@ -398,8 +409,15 @@ class BackInStockRequest {
         branchId: branchById(map['branchId']?.toString()).id,
         customerId: (map['customerId'] ?? '').toString(),
         email: (map['email'] ?? '').toString(),
-        status: (map['status'] ?? 'pending').toString(),
+        status: (map['status'] ?? 'waiting').toString(),
         createdAt: opsParseDate(map['createdAt']),
+        notifiedAt: map['notifiedAt'] == null
+            ? null
+            : opsParseDate(map['notifiedAt']),
+        notificationId: (map['notificationId'] ?? '').toString(),
+        completedAt: map['completedAt'] == null
+            ? null
+            : opsParseDate(map['completedAt']),
       );
 }
 

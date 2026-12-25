@@ -1244,8 +1244,9 @@ class _OperationsPageState extends State<OperationsPage> {
       children: <Widget>[
         _sectionHeader(
           'Back-in-stock requests',
-          'Customers waiting for a sold-out product. Mark notified after '
-              'you contact them (no email is sent automatically).',
+          'When stock rises from 0, waiting customers automatically '
+              'get an in-app Back in stock notification. Push/email '
+              'are setup pending and are not sent yet.',
         ),
         if (requests.isEmpty)
           _emptyCard(Icons.notifications_off_outlined, 'No requests',
@@ -1269,24 +1270,36 @@ class _OperationsPageState extends State<OperationsPage> {
                       style: const TextStyle(fontWeight: FontWeight.w800)),
                   subtitle: Text(
                     '${branchById(request.branchId).name} - ${request.email}\n'
-                    '${opsDateTimeLabel(request.createdAt)}'
-                    '${store.productById(request.productId) != null ? ' - stock now ${store.productById(request.productId)!.stockAt(request.branchId)}' : ''}',
+                    '${opsDateTimeLabel(request.createdAt)} - ${request.status}'
+                    '${store.productById(request.productId) != null ? ' - stock now ${store.productById(request.productId)!.stockAt(request.branchId)}' : ''}'
+                    '${request.notifiedAt != null ? '\nNotified ${opsDateTimeLabel(request.notifiedAt!)}' : ''}',
                   ),
                   isThreeLine: true,
                   trailing: request.isPending
                       ? FilledButton(
                           onPressed: () async {
-                            await store.markBackInStockNotified(request);
-                            _snack('Marked notified for ${request.email}.');
+                            final error =
+                                await store.markBackInStockNotified(request);
+                            _snack(error ??
+                                'In-app notification sent to '
+                                    '${request.email}.');
                           },
-                          child: const Text('Mark notified'),
+                          child: const Text('Send notification'),
                         )
-                      : const Chip(
+                      : Chip(
                           visualDensity: VisualDensity.compact,
-                          avatar: Icon(Icons.check_circle,
-                              size: 15, color: kGreen),
-                          label: Text('Notified',
-                              style: TextStyle(fontWeight: FontWeight.w800)),
+                          avatar: Icon(
+                              request.isCompleted
+                                  ? Icons.shopping_bag
+                                  : Icons.check_circle,
+                              size: 15,
+                              color: kGreen),
+                          label: Text(
+                              request.isCompleted
+                                  ? 'Ordered'
+                                  : 'Notified',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800)),
                         ),
                 ),
               ),

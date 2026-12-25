@@ -251,6 +251,10 @@ class AdminStore extends ChangeNotifier {
   bool _promoAutoRepairTried = false;
   String? promoSaveError;
   List<AppNotification> notifications = <AppNotification>[];
+
+  /// Targeted in-app alerts Admin created for named customers
+  /// (back in stock). Push/email are setup pending, never faked.
+  List<AppNotification> customerNotifications = <AppNotification>[];
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
   static List<PromoCode> defaultPromoCodes() => <PromoCode>[PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25)];
@@ -671,6 +675,7 @@ class AdminStore extends ChangeNotifier {
 
     if (!kFirebaseConfigured) {
       applyLocal();
+      await _notifyBackInStockForMovements(localMovements);
       return missing.isEmpty
           ? 'Received: stock added at ${branchById(branchId).name}.'
           : 'Received, but not in catalog (stock skipped): '
@@ -763,6 +768,7 @@ class AdminStore extends ChangeNotifier {
       stockMovements = <StockMovement>[...movements, ...stockMovements];
       auditLog = <AuditEntry>[audit, ...auditLog];
       notifyListeners();
+      await _notifyBackInStockForMovements(movements);
       return missing.isEmpty
           ? 'Received: stock added at ${branchById(branchId).name}.'
           : 'Received, but not in catalog (stock skipped): '
@@ -827,29 +833,194 @@ class AdminStore extends ChangeNotifier {
         .delete());
   }
 
-  Future<void> markBackInStockNotified(BackInStockRequest request) async {
-    if (!request.isPending) return;
-    request.status = 'notified';
-    final audit = _auditEntry(
-      'back_in_stock_notified',
-      '${request.productName} at ${branchById(request.branchId).name} '
-          'marked notified for ${request.email}',
-      request.branchId,
+  /// Manual retry/send from Operations. This creates the real
+  /// targeted in-app notification; it does not merely flip a flag.
+  Future<String?> markBackInStockNotified(
+      BackInStockRequest request) async {
+    final product = productById(request.productId);
+    final stock = product?.stockAt(request.branchId) ?? 0;
+    if (stock <= 0) {
+      return '${request.productName} is still sold out at '
+          '${branchById(request.branchId).name}. Add stock first; '
+          'customers will then be notified automatically.';
+    }
+    return _sendBackInStockNotifications(
+      <BackInStockRequest>[request],
+      stockByRequestId: <String, int>{request.id: stock},
     );
-    auditLog = <AuditEntry>[audit, ...auditLog];
-    notifyListeners();
-    await _write(() async {
+  }
+
+  String _backInStockNotificationId(BackInStockRequest request) {
+    final cycle = request.createdAt.toUtc().millisecondsSinceEpoch;
+    final safeRequest = request.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    return 'back-in-stock-$safeRequest-$cycle';
+  }
+
+  /// Create one targeted in-app notification per waiting customer and
+  /// move each request waiting -> notified in the same Firestore
+  /// batch. Deterministic notification ids make a retry idempotent
+  /// for the same request cycle. No push/email is sent: those are
+  /// setup pending until FCM/email provider credentials exist.
+  Future<String?> _sendBackInStockNotifications(
+    List<BackInStockRequest> requests, {
+    required Map<String, int> stockByRequestId,
+  }) async {
+    final waiting = requests
+        .where((request) =>
+            request.isPending && request.customerId.trim().isNotEmpty)
+        .toList();
+    if (waiting.isEmpty) return null;
+    final now = DateTime.now();
+    final created = <AppNotification>[];
+    final audits = <AuditEntry>[];
+    for (final request in waiting) {
+      final branch = branchById(request.branchId);
+      final stock = stockByRequestId[request.id] ?? 0;
+      final notification = AppNotification(
+        id: _backInStockNotificationId(request),
+        title: 'Back in stock: ${request.productName}',
+        body: '${request.productName} is back in stock at '
+            '${branch.name} ($stock available). Order now before '
+            'it sells out again.',
+        branchId: request.branchId,
+        customerId: request.customerId,
+        type: 'back_in_stock',
+        productId: request.productId,
+        productName: request.productName,
+        requestId: request.id,
+        createdAt: now,
+      );
+      created.add(notification);
+      audits.add(_auditEntry(
+        'back_in_stock_notified',
+        '${request.productName} at ${branch.name}: in-app '
+            'notification sent to ${request.email} '
+            '(push/email setup pending)',
+        request.branchId,
+      ));
+    }
+
+    if (!kFirebaseConfigured || enteredSampleMode) {
+      for (var i = 0; i < waiting.length; i++) {
+        waiting[i].status = 'notified';
+        waiting[i].notifiedAt = now;
+        waiting[i].notificationId = created[i].id;
+      }
+      customerNotifications = <AppNotification>[
+        ...created,
+        ...customerNotifications.where(
+            (item) => !created.any((next) => next.id == item.id)),
+      ];
+      auditLog = <AuditEntry>[...audits, ...auditLog];
+      notifyListeners();
+      return null;
+    }
+
+    final error = await _write(() async {
       final db = FirebaseFirestore.instance;
       final batch = db.batch();
-      // Merge only status so the customer's original fields stay intact.
-      batch.set(
-        db.collection('back_in_stock_requests').doc(request.id),
-        <String, dynamic>{'status': 'notified'},
-        SetOptions(merge: true),
-      );
-      batch.set(db.collection('audit_log').doc(audit.id), audit.toMap());
+      for (var i = 0; i < waiting.length; i++) {
+        final request = waiting[i];
+        final notification = created[i];
+        batch.set(
+          db.collection('customer_notifications').doc(notification.id),
+          notification.toMap(),
+          SetOptions(merge: true),
+        );
+        batch.set(
+          db.collection('back_in_stock_requests').doc(request.id),
+          <String, dynamic>{
+            'status': 'notified',
+            'notifiedAt': now.toUtc().toIso8601String(),
+            'notificationId': notification.id,
+            'stockAtNotification': stockByRequestId[request.id] ?? 0,
+            'updatedAt': now.toUtc().toIso8601String(),
+          },
+          SetOptions(merge: true),
+        );
+        batch.set(
+            db.collection('audit_log').doc(audits[i].id), audits[i].toMap());
+      }
       await batch.commit();
     });
+    if (error != null) {
+      // Keep requests waiting so Operations can retry; never show a
+      // customer as notified when Firestore rejected the alert.
+      lastError = 'Back-in-stock notification NOT sent. Publish the '
+          'updated firestore.rules in groceriesapps, then use '
+          'Operations > Back in stock > Send notification. $error';
+      notifyListeners();
+      return lastError;
+    }
+    for (var i = 0; i < waiting.length; i++) {
+      waiting[i].status = 'notified';
+      waiting[i].notifiedAt = now;
+      waiting[i].notificationId = created[i].id;
+    }
+    customerNotifications = <AppNotification>[
+      ...created,
+      ...customerNotifications.where(
+          (item) => !created.any((next) => next.id == item.id)),
+    ];
+    auditLog = <AuditEntry>[...audits, ...auditLog];
+    notifyListeners();
+    return null;
+  }
+
+  /// Auto-notify after a saved stock increase that crosses sold-out
+  /// (0 or below -> above 0) at the request branch. Requests are
+  /// re-read from Firestore as well as the live Admin list, so a
+  /// request created moments earlier is not missed.
+  Future<void> _notifyBackInStockForMovements(
+      List<StockMovement> movements) async {
+    final crossings = movements.where((movement) {
+      final before = movement.newStock - movement.change;
+      return movement.change > 0 && before <= 0 && movement.newStock > 0;
+    }).toList();
+    if (crossings.isEmpty) return;
+    final byKey = <String, StockMovement>{};
+    for (final movement in crossings) {
+      byKey['${movement.productId}|${movement.branchId}'] = movement;
+    }
+    final requests = <String, BackInStockRequest>{};
+    for (final request in backInStockRequests) {
+      if (request.isPending &&
+          byKey.containsKey('${request.productId}|${request.branchId}')) {
+        requests[request.id] = request;
+      }
+    }
+    if (kFirebaseConfigured && !enteredSampleMode) {
+      try {
+        final db = FirebaseFirestore.instance;
+        for (final movement in byKey.values) {
+          final snap = await db
+              .collection('back_in_stock_requests')
+              .where('productId', isEqualTo: movement.productId)
+              .get();
+          for (final doc in snap.docs) {
+            final request = BackInStockRequest.fromMap(doc.id, doc.data());
+            if (request.isPending &&
+                request.branchId == movement.branchId) {
+              requests[request.id] = request;
+            }
+          }
+        }
+      } catch (error) {
+        lastError = 'Stock saved, but back-in-stock requests could '
+            'not be checked. Publish the updated firestore.rules in '
+            'groceriesapps, then send from Operations. $error';
+        notifyListeners();
+      }
+    }
+    if (requests.isEmpty) return;
+    await _sendBackInStockNotifications(
+      requests.values.toList(),
+      stockByRequestId: <String, int>{
+        for (final request in requests.values)
+          request.id:
+              byKey['${request.productId}|${request.branchId}']!.newStock,
+      },
+    );
   }
 
   List<StockBatch> batchesFor(String branchFilter) => stockBatches
@@ -1698,7 +1869,7 @@ class AdminStore extends ChangeNotifier {
     List<StockMovement> newMovements, {
     ShopOrder? order,
   }) async {
-    await _write(() async {
+    final error = await _write(() async {
       final db = FirebaseFirestore.instance;
       final batch = db.batch();
       for (final product in changedProducts) {
@@ -1740,6 +1911,9 @@ class AdminStore extends ChangeNotifier {
       }
       await batch.commit();
     });
+    if (error == null) {
+      await _notifyBackInStockForMovements(newMovements);
+    }
   }
 
   final Set<String> _loyaltyTouchedOrderIds = <String>{};
@@ -2415,7 +2589,7 @@ class AdminStore extends ChangeNotifier {
       ];
     }
     notifyListeners();
-    await _write(() async {
+    final writeError = await _write(() async {
       final db = FirebaseFirestore.instance;
       final batch = db.batch();
       batch.set(
@@ -2453,7 +2627,10 @@ class AdminStore extends ChangeNotifier {
       }
       await batch.commit();
     });
-    return null;
+    if (writeError == null) {
+      await _notifyBackInStockForMovements(newMovements);
+    }
+    return writeError;
   }
 
   // ---- Bill import + barcode scan (v4) ----
@@ -2816,6 +2993,9 @@ class AdminStore extends ChangeNotifier {
       }
       notifyListeners();
     }
+    if (error == null) {
+      await _notifyBackInStockForMovements(<StockMovement>[movement]);
+    }
     return error;
   }
 
@@ -2896,7 +3076,7 @@ class AdminStore extends ChangeNotifier {
     List<Product> changedProducts,
     List<StockMovement> newMovements,
   ) async {
-    return _write(() async {
+    final error = await _write(() async {
       final db = FirebaseFirestore.instance;
       final batch = db.batch();
       for (final product in changedProducts) {
@@ -2914,6 +3094,10 @@ class AdminStore extends ChangeNotifier {
       }
       await batch.commit();
     });
+    if (error == null) {
+      await _notifyBackInStockForMovements(newMovements);
+    }
+    return error;
   }
 
   /// Returns null on success or a plain error the caller must
@@ -2939,6 +3123,14 @@ class AdminStore extends ChangeNotifier {
       }
     }
     final beforeProducts = List<Product>.from(products);
+    Product? previousProduct;
+    for (final item in products) {
+      if (item.id == product.id) previousProduct = item;
+    }
+    final previousStock = <String, int>{
+      for (final branchId in kAllBranchIds)
+        branchId: previousProduct?.stockAt(branchId) ?? 0,
+    };
     final beforePriceHistory =
         List<PriceHistoryEntry>.from(priceHistory);
     final beforeAuditLog = List<AuditEntry>.from(auditLog);
@@ -2999,6 +3191,20 @@ class AdminStore extends ChangeNotifier {
       priceHistory = beforePriceHistory;
       auditLog = beforeAuditLog;
       notifyListeners();
+    } else if (!isNew) {
+      // Product edit can raise stock without a movement entry.
+      await _notifyBackInStockForMovements(<StockMovement>[
+        for (final branchId in kAllBranchIds)
+          if (product.stockAt(branchId) > (previousStock[branchId] ?? 0))
+            _movement(
+              product: product,
+              branchId: branchId,
+              change:
+                  product.stockAt(branchId) - (previousStock[branchId] ?? 0),
+              newStock: product.stockAt(branchId),
+              reason: 'Stock updated - product edit',
+            ),
+      ]);
     }
     return error;
   }
@@ -3523,6 +3729,7 @@ class AdminStore extends ChangeNotifier {
       _subs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Gift cards could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       _subs.add(db.collection('promo_codes').snapshots().listen((snap){promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList()..sort((x,y)=>x.code.compareTo(y.code));promoCodesFromFirestore=true;promoLoadError=null;notifyListeners();maybeAutoRepairDefaultPromos();},onError:(Object error){promoCodes=<PromoCode>[];promoLoadError='$error';lastError='Promo codes could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       _subs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Notifications could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _subs.add(db.collection('customer_notifications').snapshots().listen((snap){customerNotifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Customer notifications could not load. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       _subs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Reviews could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       _subs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Referrals could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       // Operations (v27). Errors are surfaced once on the Operations

@@ -2337,10 +2337,67 @@ class ReferralRecord {
   factory ReferralRecord.fromMap(String id,Map<String,dynamic> m)=>ReferralRecord(id:id,referrerCode:(m['referrerCode']??'').toString(),friendId:(m['friendId']??'').toString(),friendEmail:(m['friendEmail']??'').toString(),status:(m['status']??'pending').toString(),friendPoints:(m['friendPoints'] as num?)?.toInt()??100,referrerPoints:(m['referrerPoints'] as num?)?.toInt()??200,createdAt:DateTime.tryParse((m['createdAt']??'').toString()));
 }
 class AppNotification {
-  AppNotification({required this.id,required this.title,required this.body,this.branchId='both',this.isActive=true,DateTime? createdAt}) : createdAt=createdAt??DateTime.now();
-  final String id; String title; String body; String branchId; bool isActive; final DateTime createdAt;
-  Map<String,dynamic> toMap()=>{'title':title,'body':body,'branchId':branchId,'isActive':isActive,'createdAt':createdAt.toIso8601String()};
-  factory AppNotification.fromMap(String id,Map<String,dynamic> m)=>AppNotification(id:id,title:(m['title']??'').toString(),body:(m['body']??'').toString(),branchId:(m['branchId']??m['branch']??'both').toString(),isActive:m['isActive']!=false,createdAt:DateTime.tryParse((m['createdAt']??'').toString()));
+  AppNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    this.branchId = 'both',
+    this.isActive = true,
+    this.customerId = '',
+    this.type = 'announcement',
+    this.productId = '',
+    this.productName = '',
+    this.requestId = '',
+    this.isRead = false,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+  final String id;
+  String title;
+  String body;
+  String branchId;
+  bool isActive;
+
+  /// Empty for a public announcement. Targeted back-in-stock alerts
+  /// live in customer_notifications and carry the customer's uid.
+  String customerId;
+  String type;
+  String productId;
+  String productName;
+  String requestId;
+  bool isRead;
+  final DateTime createdAt;
+
+  bool get isBackInStock => type == 'back_in_stock';
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'title': title,
+        'body': body,
+        'branchId': branchId,
+        'isActive': isActive,
+        'customerId': customerId,
+        'type': type,
+        'productId': productId,
+        'productName': productName,
+        'requestId': requestId,
+        'isRead': isRead,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+      };
+
+  factory AppNotification.fromMap(String id, Map<String, dynamic> m) =>
+      AppNotification(
+        id: id,
+        title: (m['title'] ?? '').toString(),
+        body: (m['body'] ?? '').toString(),
+        branchId: (m['branchId'] ?? m['branch'] ?? 'both').toString(),
+        isActive: m['isActive'] != false,
+        customerId: (m['customerId'] ?? '').toString(),
+        type: (m['type'] ?? 'announcement').toString(),
+        productId: (m['productId'] ?? '').toString(),
+        productName: (m['productName'] ?? '').toString(),
+        requestId: (m['requestId'] ?? '').toString(),
+        isRead: m['isRead'] == true,
+        createdAt: DateTime.tryParse((m['createdAt'] ?? '').toString()),
+      );
 }
 class ShopReview {
   ShopReview({required this.id,required this.customerId,required this.customerName,required this.rating,required this.text,this.branchId=kDefaultBranchId,this.status='approved',this.adminReply='',DateTime? createdAt}) : createdAt=createdAt??DateTime.now();
