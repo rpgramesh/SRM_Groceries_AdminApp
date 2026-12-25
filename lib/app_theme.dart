@@ -85,13 +85,13 @@ ThemeData kisaanTheme() {
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      height: 64,
+      height: 70,
       backgroundColor: Colors.white,
       indicatorColor: const Color(0xFFF3E8C8),
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
-          fontSize: 10.5,
+          fontSize: 10,
           fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
           color: selected ? kGreen : kMuted,
         );

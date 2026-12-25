@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'account_avatar.dart';
+import 'admin_nav_icon.dart';
 import 'app_theme.dart';
 import 'barcode_labels_page.dart';
 import 'categories_page.dart';
@@ -219,29 +220,62 @@ class _AdminShellState extends State<AdminShell> {
           bottomNavigationBar: NavigationBar(
             selectedIndex: tab,
             onDestinationSelected: _selectTab,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
             destinations: <NavigationDestination>[
               const NavigationDestination(
-                icon: Icon(Icons.dashboard_outlined),
-                selectedIcon: Icon(Icons.dashboard),
+                icon: AdminColorIcon(
+                  emoji: '📊',
+                  colors: <Color>[Color(0xFF7DD3FC), Color(0xFF2563EB)],
+                ),
+                selectedIcon: AdminColorIcon(
+                  emoji: '📊',
+                  colors: <Color>[Color(0xFF38BDF8), Color(0xFF1D4ED8)],
+                  selected: true,
+                ),
                 label: 'Dashboard',
               ),
               NavigationDestination(
                 icon: Badge(
                   isLabelVisible: store.newOrders > 0,
                   label: Text('${store.newOrders}'),
-                  child: const Icon(Icons.receipt_long_outlined),
+                  child: const AdminColorIcon(
+                    emoji: '🧾',
+                    colors: <Color>[Color(0xFFFDBA74), Color(0xFFEA580C)],
+                  ),
                 ),
-                selectedIcon: const Icon(Icons.receipt_long),
+                selectedIcon: Badge(
+                  isLabelVisible: store.newOrders > 0,
+                  label: Text('${store.newOrders}'),
+                  child: const AdminColorIcon(
+                    emoji: '🧾',
+                    colors: <Color>[Color(0xFFFB923C), Color(0xFFC2410C)],
+                    selected: true,
+                  ),
+                ),
                 label: 'Orders',
               ),
               const NavigationDestination(
-                icon: Icon(Icons.point_of_sale_outlined),
-                selectedIcon: Icon(Icons.point_of_sale),
+                icon: AdminColorIcon(
+                  emoji: '🛍️',
+                  colors: <Color>[Color(0xFF6EE7B7), Color(0xFF059669)],
+                ),
+                selectedIcon: AdminColorIcon(
+                  emoji: '🛍️',
+                  colors: <Color>[Color(0xFF34D399), Color(0xFF047857)],
+                  selected: true,
+                ),
                 label: 'POS',
               ),
               const NavigationDestination(
-                icon: Icon(Icons.inventory_2_outlined),
-                selectedIcon: Icon(Icons.inventory_2),
+                icon: AdminColorIcon(
+                  emoji: '📦',
+                  colors: <Color>[Color(0xFFFDE68A), Color(0xFFD97706)],
+                ),
+                selectedIcon: AdminColorIcon(
+                  emoji: '📦',
+                  colors: <Color>[Color(0xFFFBBF24), Color(0xFFB45309)],
+                  selected: true,
+                ),
                 label: 'Products',
               ),
               NavigationDestination(
@@ -253,34 +287,77 @@ class _AdminShellState extends State<AdminShell> {
                   label: Text(
                     '${store.lowStockCountFor('all') + store.outOfStockCountFor('all')}',
                   ),
-                  child: const Icon(Icons.warehouse_outlined),
+                  child: const AdminColorIcon(
+                    emoji: '🏭',
+                    colors: <Color>[Color(0xFFA5B4FC), Color(0xFF4F46E5)],
+                  ),
                 ),
-                selectedIcon: const Icon(Icons.warehouse),
+                selectedIcon: Badge(
+                  isLabelVisible:
+                      store.lowStockCountFor('all') +
+                              store.outOfStockCountFor('all') >
+                          0,
+                  label: Text(
+                    '${store.lowStockCountFor('all') + store.outOfStockCountFor('all')}',
+                  ),
+                  child: const AdminColorIcon(
+                    emoji: '🏭',
+                    colors: <Color>[Color(0xFF818CF8), Color(0xFF4338CA)],
+                    selected: true,
+                  ),
+                ),
                 label: 'Stock',
               ),
               const NavigationDestination(
-                icon: Icon(Icons.local_offer_outlined),
-                selectedIcon: Icon(Icons.local_offer),
+                icon: AdminColorIcon(
+                  emoji: '🏷️',
+                  colors: <Color>[Color(0xFFF9A8D4), Color(0xFFDB2777)],
+                ),
+                selectedIcon: AdminColorIcon(
+                  emoji: '🏷️',
+                  colors: <Color>[Color(0xFFF472B6), Color(0xFFBE185D)],
+                  selected: true,
+                ),
                 label: 'Offers',
               ),
               const NavigationDestination(
-                icon: Icon(Icons.card_membership_outlined),
-                selectedIcon: Icon(Icons.card_membership),
+                icon: AdminColorIcon(
+                  emoji: '🎁',
+                  colors: <Color>[Color(0xFFFDE68A), Color(0xFFCA8A04)],
+                ),
+                selectedIcon: AdminColorIcon(
+                  emoji: '🎁',
+                  colors: <Color>[Color(0xFFFACC15), Color(0xFFA16207)],
+                  selected: true,
+                ),
                 label: 'Loyalty',
               ),
               const NavigationDestination(
-                icon: Icon(Icons.payments_outlined),
-                selectedIcon: Icon(Icons.payments),
+                icon: AdminColorIcon(
+                  emoji: '💳',
+                  colors: <Color>[Color(0xFF67E8F9), Color(0xFF0891B2)],
+                ),
+                selectedIcon: AdminColorIcon(
+                  emoji: '💳',
+                  colors: <Color>[Color(0xFF22D3EE), Color(0xFF0E7490)],
+                  selected: true,
+                ),
                 label: 'Payments',
               ),
               const NavigationDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings),
+                icon: AdminColorIcon(
+                  emoji: '⚙️',
+                  colors: <Color>[Color(0xFFC4B5FD), Color(0xFF7C3AED)],
+                ),
+                selectedIcon: AdminColorIcon(
+                  emoji: '⚙️',
+                  colors: <Color>[Color(0xFFA78BFA), Color(0xFF6D28D9)],
+                  selected: true,
+                ),
                 label: 'Settings',
               ),
             ],
           ),
-        );
       },
     );
   }
@@ -1110,9 +1187,20 @@ class _AdminShellState extends State<AdminShell> {
                               Switch(
                                 value: product.isAvailable,
                                 activeThumbColor: kGreen,
-                                onChanged: (value) {
+                                onChanged: (value) async {
+                                  final old = product.isAvailable;
                                   product.isAvailable = value;
-                                  store.saveProduct(product, isNew: false);
+                                  final error = await store
+                                      .saveProduct(product,
+                                          isNew: false);
+                                  if (error != null) {
+                                    product.isAvailable = old;
+                                    if (mounted) {
+                                      setState(() {});
+                                      _adminSnack(
+                                          'Product NOT saved: $error');
+                                    }
+                                  }
                                 },
                               ),
                               IconButton(
@@ -1171,7 +1259,14 @@ class _AdminShellState extends State<AdminShell> {
         );
       },
     );
-    if (confirmed == true) await store.deleteProduct(product);
+    if (confirmed == true) {
+      final error = await store.deleteProduct(product);
+      if (mounted) {
+        _adminSnack(error == null
+            ? 'Product deleted'
+            : 'Product NOT deleted: $error');
+      }
+    }
   }
 
   Future<void> _editProduct(Product? existing) async {
@@ -1328,10 +1423,13 @@ class _AdminShellState extends State<AdminShell> {
                               decoration: const InputDecoration(
                                 labelText: 'Price A\$',
                               ),
-                              validator: (value) =>
-                                  double.tryParse(value ?? '') == null
-                                      ? 'Enter price'
-                                      : null,
+                              validator: (value) {
+                                final parsed =
+                                    double.tryParse(value ?? '');
+                                return parsed == null || parsed <= 0
+                                    ? 'Enter price greater than 0'
+                                    : null;
+                              },
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -1395,10 +1493,13 @@ class _AdminShellState extends State<AdminShell> {
                               decoration: const InputDecoration(
                                 labelText: 'Cobblebank stock',
                               ),
-                              validator: (value) =>
-                                  int.tryParse(value ?? '') == null
-                                      ? 'Enter stock'
-                                      : null,
+                              validator: (value) {
+                                final parsed =
+                                    int.tryParse(value ?? '');
+                                return parsed == null || parsed < 0
+                                    ? 'Enter stock 0 or more'
+                                    : null;
+                              },
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -1409,10 +1510,13 @@ class _AdminShellState extends State<AdminShell> {
                               decoration: const InputDecoration(
                                 labelText: 'Delahey stock',
                               ),
-                              validator: (value) =>
-                                  int.tryParse(value ?? '') == null
-                                      ? 'Enter stock'
-                                      : null,
+                              validator: (value) {
+                                final parsed =
+                                    int.tryParse(value ?? '');
+                                return parsed == null || parsed < 0
+                                    ? 'Enter stock 0 or more'
+                                    : null;
+                              },
                             ),
                           ),
                         ],
@@ -1576,7 +1680,11 @@ class _AdminShellState extends State<AdminShell> {
       rating: (double.tryParse(rating.text.trim()) ?? 0).clamp(0, 5),
       reviewCount: int.tryParse(reviewCount.text.trim()) ?? 0,
     );
-    await store.saveProduct(product, isNew: isNew);
+    final saveError = await store.saveProduct(product, isNew: isNew);
+    if (saveError != null) {
+      if (mounted) _adminSnack('Product NOT saved: $saveError');
+      return;
+    }
     // Keep stock history complete when stock is changed here instead
     // of on the Stock page.
     for (final branchId in kAllBranchIds) {
@@ -1891,7 +1999,11 @@ class _AdminShellState extends State<AdminShell> {
               builder: (_) => OperationsPage(store: store),
             ),
           ),
-          icon: const Icon(Icons.assignment_outlined),
+          icon: const AdminColorIcon(
+            emoji: '🧭',
+            colors: <Color>[Color(0xFF5EEAD4), Color(0xFF0F766E)],
+            compact: true,
+          ),
           label: Text(
             'Operations - expiry, suppliers, PO, reorder, audit'
             '${store.expiryAlertCountFor(branchFilter) > 0 ? ' (${store.expiryAlertCountFor(branchFilter)} expiry alerts)' : ''}',
@@ -2124,9 +2236,20 @@ class _AdminShellState extends State<AdminShell> {
                         Switch(
                           value: offer.isActive,
                           activeThumbColor: kGreen,
-                          onChanged: (value) {
+                          onChanged: (value) async {
+                            final old = offer.isActive;
                             offer.isActive = value;
-                            store.saveOffer(offer, isNew: false);
+                            final error = await store.saveOffer(
+                                offer,
+                                isNew: false);
+                            if (error != null) {
+                              offer.isActive = old;
+                              if (mounted) {
+                                setState(() {});
+                                _adminSnack(
+                                    'Offer NOT saved: $error');
+                              }
+                            }
                           },
                         ),
                         IconButton(
@@ -2140,7 +2263,14 @@ class _AdminShellState extends State<AdminShell> {
                           tooltip: 'Delete',
                                 visualDensity: VisualDensity.compact,
                                 padding: EdgeInsets.zero,
-                          onPressed: () => store.deleteOffer(offer),
+                          onPressed: () async {
+                            final error =
+                                await store.deleteOffer(offer);
+                            if (error != null && mounted) {
+                              _adminSnack(
+                                  'Offer NOT deleted: $error');
+                            }
+                          },
                           icon: const Icon(Icons.delete_outline),
                         ),
                       ],
@@ -2797,7 +2927,10 @@ class _AdminShellState extends State<AdminShell> {
       offerPrice: double.tryParse(offerPrice.text.trim()),
       discountPercent: double.tryParse(discountPercent.text.trim()),
     );
-    await store.saveOffer(offer, isNew: isNew);
+    final offerError = await store.saveOffer(offer, isNew: isNew);
+    if (offerError != null && mounted) {
+      _adminSnack('Offer NOT saved: $offerError');
+    }
   }
 
   Future<void> _adjustPointsDialog(LoyaltyAccount account) async {
@@ -3516,7 +3649,11 @@ class _AdminShellState extends State<AdminShell> {
         const SizedBox(height: 16),
         Card(
           child: ListTile(
-            leading: const Icon(Icons.assignment_outlined, color: kGreen),
+            leading: const AdminColorIcon(
+              emoji: '🧭',
+              colors: <Color>[Color(0xFF5EEAD4), Color(0xFF0F766E)],
+              compact: true,
+            ),
             title: const Text(
               'Operations',
               style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),

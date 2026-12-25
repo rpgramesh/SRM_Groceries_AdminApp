@@ -739,6 +739,7 @@ class ShopOrder {
     this.giftCardCode,
     this.giftCardAmount = 0,
     this.giftCardRestored = false,
+    this.deductionsRestored = false,
     this.referralCode,
     this.substitutionPreference = 'allow_similar',
     this.stockDeducted = false,
@@ -817,6 +818,12 @@ class ShopOrder {
   final String? giftCardCode;
   final double giftCardAmount;
   bool giftCardRestored;
+
+  /// True once gift/loyalty/promo deductions for an unpaid or
+  /// cancelled order were restored (Customer Stripe cancel or
+  /// Admin cancel). Checked before restoring so the two paths
+  /// can never double-restore.
+  bool deductionsRestored;
   final String? referralCode;
 
   /// allow_similar | call_me | no_substitution (see helpers above).
@@ -875,6 +882,7 @@ class ShopOrder {
         'giftCardCode': giftCardCode,
         'giftCardAmount': giftCardAmount,
         'giftCardRestored': giftCardRestored,
+        'deductionsRestored': deductionsRestored,
         'referralCode': referralCode,
         'substitutionPreference':
             normalizeSubstitutionPreference(substitutionPreference),
@@ -952,6 +960,7 @@ class ShopOrder {
       giftCardCode: map['giftCardCode']?.toString(),
       giftCardAmount: (map['giftCardAmount'] as num?)?.toDouble() ?? 0,
       giftCardRestored: map['giftCardRestored'] == true,
+      deductionsRestored: map['deductionsRestored'] == true,
       referralCode: map['referralCode']?.toString(),
       substitutionPreference:
           normalizeSubstitutionPreference(map['substitutionPreference']?.toString()),

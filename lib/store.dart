@@ -322,7 +322,38 @@ class AdminStore extends ChangeNotifier {
     await publishDefaultPromos();
   }
   double get giftCardOutstanding => giftCards.where((c)=>c.isActive).fold(0,(sum,c)=>sum+c.balance);
-  Future<String?> saveGiftCard(GiftCard card) async { final i=giftCards.indexWhere((c)=>c.code==card.code); if(i>=0) giftCards[i]=card; else giftCards=<GiftCard>[card,...giftCards]; notifyListeners(); return _write(()=>FirebaseFirestore.instance.collection('gift_cards').doc(card.code).set(card.toMap())); }
+  Future<String?> saveGiftCard(GiftCard card) async {
+    if (!card.balance.isFinite || card.balance < 0 ||
+        !card.initialAmount.isFinite || card.initialAmount < 0) {
+      return 'Gift card amount cannot be negative.';
+    }
+    final i = giftCards.indexWhere((c) => c.code == card.code);
+    final previous = i >= 0 ? giftCards[i] : null;
+    if (i >= 0) {
+      giftCards[i] = card;
+    } else {
+      giftCards = <GiftCard>[card, ...giftCards];
+    }
+    notifyListeners();
+    final error = await _write(() => FirebaseFirestore.instance
+        .collection('gift_cards')
+        .doc(card.code)
+        .set(card.toMap()));
+    if (error != null) {
+      // Roll back so a failed save never looks saved. When the
+      // caller mutated the same object in place (enable/disable
+      // toggle, cancel restore) it reverts its own field on
+      // error, so only new/replaced entries are rolled back here.
+      if (previous == null) {
+        giftCards.removeWhere((c) => c.code == card.code);
+      } else if (!identical(previous, card)) {
+        final j = giftCards.indexWhere((c) => c.code == card.code);
+        if (j >= 0) giftCards[j] = previous;
+      }
+      notifyListeners();
+    }
+    return error;
+  }
   Future<String?> savePromo(PromoCode promo) async {
     final branch = promo.branchId.trim().toLowerCase();
     final clean = PromoCode(
@@ -340,6 +371,20 @@ class AdminStore extends ChangeNotifier {
     if (clean.code.isEmpty) return 'Enter a promo code.';
     if (!<String>['both', 'cobblebank', 'delahey'].contains(clean.branchId)) {
       return 'Branch must be both, cobblebank or delahey.';
+    }
+    if (!clean.percentOff.isFinite ||
+        clean.percentOff < 0 ||
+        clean.percentOff > 100) {
+      return 'Percent off must be between 0 and 100.';
+    }
+    if (!clean.amountOff.isFinite || clean.amountOff < 0) {
+      return 'Amount off cannot be negative.';
+    }
+    if (!clean.minimumSpend.isFinite || clean.minimumSpend < 0) {
+      return 'Minimum spend cannot be negative.';
+    }
+    if (clean.maxUses < 0) {
+      return 'Maximum uses cannot be negative.';
     }
     if (clean.percentOff <= 0 && clean.amountOff <= 0) {
       return 'Enter percent off or amount off greater than zero.';
@@ -1710,6 +1755,7 @@ class AdminStore extends ChangeNotifier {
         'loyaltyEarnApplied': order.loyaltyEarnApplied,
         'loyaltyEarnReversed': order.loyaltyEarnReversed,
         'giftCardRestored': order.giftCardRestored,
+        'deductionsRestored': order.deductionsRestored,
       };
 
   /// Apply loyalty for an order status change, once only per step:
@@ -1786,7 +1832,9 @@ class AdminStore extends ChangeNotifier {
         }
         order.loyaltyEarnReversed = true;
       }
-      if (order.loyaltyRedeemApplied && !order.loyaltyRedeemRestored) {
+      if (order.loyaltyRedeemApplied &&
+          !order.loyaltyRedeemRestored &&
+          !order.deductionsRestored) {
         final redeemed = order.loyaltyPointsRedeemed;
         if (redeemed > 0) {
           account.pointsBalance += redeemed;
@@ -2007,7 +2055,7 @@ class AdminStore extends ChangeNotifier {
       order.stockDeductedQty = <String, int>{};
     }
 
-    if (status == 'cancelled' && !order.giftCardRestored && order.giftCardCode != null && order.giftCardAmount > 0) {
+    if (status == 'cancelled' && !order.deductionsRestored && !order.giftCardRestored && order.giftCardCode != null && order.giftCardAmount > 0) {
       for (final card in giftCards) {
         if (card.code == order.giftCardCode) {
           card.balance += order.giftCardAmount;
@@ -2018,6 +2066,30 @@ class AdminStore extends ChangeNotifier {
       order.giftCardRestored = true;
     }
     _applyLoyaltyForStatus(order, status);
+    if (status == 'cancelled' && !order.deductionsRestored) {
+      // Promo use is restored here too, then the flag stops the
+      // Customer Stripe-cancel path (or a second Admin cancel)
+      // from restoring gift/loyalty/promo again.
+      if (order.promoCode != null && order.promoDiscount > 0) {
+        for (final promo in promoCodes) {
+          if (normalizePromoCode(promo.code) ==
+                  normalizePromoCode(order.promoCode!) &&
+              promo.usedCount > 0) {
+            promo.usedCount -= 1;
+          }
+        }
+        await _write(() => FirebaseFirestore.instance
+            .collection('promo_codes')
+            .doc(order.promoCode)
+            .set(
+              <String, dynamic>{
+                'usedCount': FieldValue.increment(-1),
+              },
+              SetOptions(merge: true),
+            ));
+      }
+      order.deductionsRestored = true;
+    }
     order.status = status;
     if (newMovements.isNotEmpty) {
       stockMovements = <StockMovement>[...newMovements, ...stockMovements];
@@ -2675,7 +2747,32 @@ class AdminStore extends ChangeNotifier {
     });
   }
 
-  Future<void> saveProduct(Product product, {required bool isNew}) async {
+  /// Returns null on success or a plain error the caller must
+  /// show. Local state is rolled back on cloud failure so a
+  /// failed save never looks saved until refresh.
+  Future<String?> saveProduct(Product product,
+      {required bool isNew}) async {
+    if (!product.price.isFinite || product.price <= 0) {
+      return 'Product price must be greater than zero.';
+    }
+    if (product.oldPrice != null &&
+        (!product.oldPrice!.isFinite || product.oldPrice! < 0)) {
+      return 'Old price cannot be negative.';
+    }
+    if (product.costPrice != null &&
+        (!product.costPrice!.isFinite || product.costPrice! < 0)) {
+      return 'Cost price cannot be negative.';
+    }
+    // Stock can never be negative, whichever screen saved it.
+    for (final branchId in product.stockByBranch.keys.toList()) {
+      if (product.stockByBranch[branchId]! < 0) {
+        product.stockByBranch[branchId] = 0;
+      }
+    }
+    final beforeProducts = List<Product>.from(products);
+    final beforePriceHistory =
+        List<PriceHistoryEntry>.from(priceHistory);
+    final beforeAuditLog = List<AuditEntry>.from(auditLog);
     if (!product.hasInternalBarcode) {
       product.internalBarcode = _uniqueInternalBarcode(product);
     }
@@ -2714,7 +2811,7 @@ class AdminStore extends ChangeNotifier {
     notifyListeners();
     final change = priceChange;
     final auditEntry = audit;
-    await _write(() async {
+    final error = await _write(() async {
       final db = FirebaseFirestore.instance;
       if (change == null || auditEntry == null) {
         await db.collection('products').doc(product.id).set(product.toMap());
@@ -2728,6 +2825,13 @@ class AdminStore extends ChangeNotifier {
           db.collection('audit_log').doc(auditEntry.id), auditEntry.toMap());
       await batch.commit();
     });
+    if (error != null) {
+      products = beforeProducts;
+      priceHistory = beforePriceHistory;
+      auditLog = beforeAuditLog;
+      notifyListeners();
+    }
+    return error;
   }
 
   /// Bulk Admin Popular selection. Newly popular products keep an
@@ -2770,18 +2874,37 @@ class AdminStore extends ChangeNotifier {
     });
   }
 
-  Future<void> deleteProduct(Product product) async {
+  Future<String?> deleteProduct(Product product) async {
+    final index = products.indexWhere((item) => item.id == product.id);
     products.removeWhere((item) => item.id == product.id);
     notifyListeners();
-    await _write(
+    final error = await _write(
       () => FirebaseFirestore.instance
           .collection('products')
           .doc(product.id)
           .delete(),
     );
+    if (error != null && index >= 0) {
+      products.insert(
+          index > products.length ? products.length : index, product);
+      notifyListeners();
+    }
+    return error;
   }
 
-  Future<void> saveOffer(Offer offer, {required bool isNew}) async {
+  Future<String?> saveOffer(Offer offer,
+      {required bool isNew}) async {
+    if (offer.offerPrice != null &&
+        (!offer.offerPrice!.isFinite || offer.offerPrice! < 0)) {
+      return 'Offer price cannot be negative.';
+    }
+    if (offer.discountPercent != null &&
+        (!offer.discountPercent!.isFinite ||
+            offer.discountPercent! < 0 ||
+            offer.discountPercent! > 100)) {
+      return 'Discount percent must be between 0 and 100.';
+    }
+    final before = List<Offer>.from(offers);
     if (isNew) {
       offers = <Offer>[offer, ...offers];
     } else {
@@ -2789,23 +2912,35 @@ class AdminStore extends ChangeNotifier {
       if (index >= 0) offers[index] = offer;
     }
     notifyListeners();
-    await _write(
+    final error = await _write(
       () => FirebaseFirestore.instance
           .collection('offers')
           .doc(offer.id)
           .set(offer.toMap()),
     );
+    if (error != null) {
+      offers = before;
+      notifyListeners();
+    }
+    return error;
   }
 
-  Future<void> deleteOffer(Offer offer) async {
+  Future<String?> deleteOffer(Offer offer) async {
+    final index = offers.indexWhere((item) => item.id == offer.id);
     offers.removeWhere((item) => item.id == offer.id);
     notifyListeners();
-    await _write(
+    final error = await _write(
       () => FirebaseFirestore.instance
           .collection('offers')
           .doc(offer.id)
           .delete(),
     );
+    if (error != null && index >= 0) {
+      offers.insert(
+          index > offers.length ? offers.length : index, offer);
+      notifyListeners();
+    }
+    return error;
   }
 
   /// Save ONE branch settings document only:
