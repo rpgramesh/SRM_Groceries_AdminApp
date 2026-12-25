@@ -464,6 +464,96 @@ String internalBarcodeLabel(String? code) {
   return value.isEmpty ? '' : 'KF $value';
 }
 
+
+/// Physical in-store location for one branch. All parts are optional:
+/// staff can enter only an aisle, or aisle + rack + shelf.
+class StoreLocation {
+  const StoreLocation({this.aisle = '', this.rack = '', this.shelf = ''});
+
+  final String aisle;
+  final String rack;
+  final String shelf;
+
+  bool get isSet =>
+      aisle.trim().isNotEmpty ||
+      rack.trim().isNotEmpty ||
+      shelf.trim().isNotEmpty;
+
+  String get label => <String>[
+        if (aisle.trim().isNotEmpty) 'Aisle ${aisle.trim()}',
+        if (rack.trim().isNotEmpty) 'Rack ${rack.trim()}',
+        if (shelf.trim().isNotEmpty) 'Shelf ${shelf.trim()}',
+      ].join(' · ');
+
+  String get compactLabel => <String>[
+        if (aisle.trim().isNotEmpty) 'A${aisle.trim()}',
+        if (rack.trim().isNotEmpty) 'R${rack.trim()}',
+        if (shelf.trim().isNotEmpty) 'S${shelf.trim()}',
+      ].join('-');
+
+  String get searchText =>
+      '$aisle $rack $shelf $label $compactLabel'.toLowerCase();
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'aisle': aisle.trim(),
+        'rack': rack.trim(),
+        'shelf': shelf.trim(),
+      };
+
+  factory StoreLocation.fromValue(Object? value) {
+    if (value is Map) {
+      String read(List<String> keys) {
+        for (final key in keys) {
+          final text = value[key]?.toString().trim() ?? '';
+          if (text.isNotEmpty) return text;
+        }
+        return '';
+      }
+
+      return StoreLocation(
+        aisle: read(const <String>['aisle', 'aisleNumber', 'aisleNo']),
+        rack: read(const <String>['rack', 'rackNumber', 'rackNo']),
+        shelf: read(const <String>['shelf', 'shelfNumber', 'shelfNo']),
+      );
+    }
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? const StoreLocation() : StoreLocation(aisle: text);
+  }
+}
+
+int _naturalLocationCompare(String a, String b) {
+  final left = a.trim().toLowerCase();
+  final right = b.trim().toLowerCase();
+  if (left.isEmpty && right.isEmpty) return 0;
+  if (left.isEmpty) return 1;
+  if (right.isEmpty) return -1;
+  final leftParts = RegExp(r'\d+|\D+').allMatches(left).map((m) => m.group(0)!).toList();
+  final rightParts = RegExp(r'\d+|\D+').allMatches(right).map((m) => m.group(0)!).toList();
+  for (var i = 0; i < leftParts.length && i < rightParts.length; i++) {
+    final leftNumber = int.tryParse(leftParts[i]);
+    final rightNumber = int.tryParse(rightParts[i]);
+    final result = leftNumber != null && rightNumber != null
+        ? leftNumber.compareTo(rightNumber)
+        : leftParts[i].compareTo(rightParts[i]);
+    if (result != 0) return result;
+  }
+  return leftParts.length.compareTo(rightParts.length);
+}
+
+/// Picking/stock order: aisle, then rack, then shelf. Products with no
+/// location for the branch go last, then product name breaks ties.
+int compareProductStoreLocation(Product a, Product b, String branchId) {
+  final left = a.locationAt(branchId);
+  final right = b.locationAt(branchId);
+  var result = _naturalLocationCompare(left.aisle, right.aisle);
+  if (result != 0) return result;
+  result = _naturalLocationCompare(left.rack, right.rack);
+  if (result != 0) return result;
+  result = _naturalLocationCompare(left.shelf, right.shelf);
+  if (result != 0) return result;
+  return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+}
+
 class Product {
   Product({
     required this.id,
@@ -473,6 +563,7 @@ class Product {
     required this.price,
     this.oldPrice,
     Map<String, int>? stockByBranch,
+    Map<String, StoreLocation>? locationByBranch,
     List<String>? branchIds,
     this.isAvailable = true,
     this.isSample = false,
@@ -488,6 +579,11 @@ class Product {
     this.reviewCount = 0,
   })  : stockByBranch = stockByBranch ??
             <String, int>{'cobblebank': 20, 'delahey': 20},
+        locationByBranch = locationByBranch ??
+            <String, StoreLocation>{
+              for (final branchId in kAllBranchIds)
+                branchId: const StoreLocation(),
+            },
         branchIds = branchIds ?? List<String>.from(kAllBranchIds);
 
   final String id;
@@ -500,6 +596,11 @@ class Product {
   /// Real per-branch stock. Sold out is worked out per branch, so an item
   /// can be sold out at Delahey and still available at Cobblebank.
   Map<String, int> stockByBranch;
+
+  /// Aisle/rack/shelf where the product sits, separately for each
+  /// branch. Missing/empty means staff have not set a location yet.
+  /// Firestore: `locationByBranch: {cobblebank: {aisle, rack, shelf}}`.
+  Map<String, StoreLocation> locationByBranch;
 
   /// Branches where this product is sold. Default: both branches.
   List<String> branchIds;
@@ -557,6 +658,19 @@ class Product {
 
   int stockAt(String branchId) => stockByBranch[branchId] ?? 0;
 
+  StoreLocation locationAt(String branchId) =>
+      locationByBranch[branchId] ?? const StoreLocation();
+
+  bool hasLocationAt(String branchId) => locationAt(branchId).isSet;
+
+  String locationLabelAt(String branchId) => locationAt(branchId).label;
+
+  String get locationSearchText => kAllBranchIds
+      .map((branchId) =>
+          '${branchById(branchId).name} ${locationAt(branchId).searchText}')
+      .join(' ')
+      .toLowerCase();
+
   int get totalStock =>
       stockByBranch.values.fold(0, (sum, value) => sum + value);
 
@@ -585,6 +699,10 @@ class Product {
         'price': price,
         'oldPrice': oldPrice,
         'stockByBranch': stockByBranch,
+        'locationByBranch': <String, dynamic>{
+          for (final branchId in kAllBranchIds)
+            branchId: locationAt(branchId).toMap(),
+        },
         // Legacy shared total, kept for older readers only.
         'stock': totalStock,
         'branchIds': branchIds,
@@ -619,6 +737,21 @@ class Product {
         stockByBranch[branchId] = shared;
       }
     }
+    final locationByBranch = <String, StoreLocation>{};
+    final rawLocations = map['locationByBranch'];
+    // Backward-compatible legacy fields, if an older/manual document
+    // used one shared aisle/rack/shelf instead of the per-branch map.
+    final legacyLocation = StoreLocation.fromValue(<String, dynamic>{
+      'aisle': map['aisle'] ?? map['aisleNumber'] ?? map['aisleNo'],
+      'rack': map['rack'] ?? map['rackNumber'] ?? map['rackNo'],
+      'shelf': map['shelf'] ?? map['shelfNumber'] ?? map['shelfNo'],
+    });
+    for (final branchId in kAllBranchIds) {
+      final parsed = rawLocations is Map
+          ? StoreLocation.fromValue(rawLocations[branchId])
+          : const StoreLocation();
+      locationByBranch[branchId] = parsed.isSet ? parsed : legacyLocation;
+    }
     return Product(
       id: id,
       name: (map['name'] ?? 'Product').toString(),
@@ -627,6 +760,7 @@ class Product {
       price: (map['price'] as num?)?.toDouble() ?? 0,
       oldPrice: (map['oldPrice'] as num?)?.toDouble(),
       stockByBranch: stockByBranch,
+      locationByBranch: locationByBranch,
       branchIds: branchIdsFromMap(map),
       isAvailable: map['isAvailable'] != false,
       isSample: map['isSample'] == true,

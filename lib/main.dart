@@ -77,6 +77,8 @@ class _AdminShellState extends State<AdminShell> {
   String productSearch = '';
   String stockSearch = '';
   String stockFilter = 'All';
+  String stockLocationFilter = 'All locations';
+  String stockSort = 'Aisle';
   String loyaltySearch = '';
   String productCategory = 'All';
   final Set<String> popularSelection = <String>{};
@@ -613,6 +615,36 @@ class _AdminShellState extends State<AdminShell> {
     }
   }
 
+  Product? _productById(String id) {
+    for (final product in store.products) {
+      if (product.id == id) return product;
+    }
+    return null;
+  }
+
+  List<OrderItem> _pickingItems(ShopOrder order) {
+    final items = List<OrderItem>.from(order.items);
+    items.sort((a, b) {
+      final left = _productById(a.productId);
+      final right = _productById(b.productId);
+      if (left != null && right != null) {
+        return compareProductStoreLocation(left, right, order.branchId);
+      }
+      if (left?.hasLocationAt(order.branchId) ?? false) return -1;
+      if (right?.hasLocationAt(order.branchId) ?? false) return 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return items;
+  }
+
+  String _orderItemLocation(ShopOrder order, OrderItem item) {
+    final product = _productById(item.productId);
+    final label = product?.locationLabelAt(order.branchId) ?? '';
+    return label.isEmpty
+        ? '📍 No aisle/rack set for ${order.branchName}'
+        : '📍 $label';
+  }
+
   Widget _ordersPage() {
     const filters = <String>[
       'All',
@@ -719,16 +751,39 @@ class _AdminShellState extends State<AdminShell> {
                               style: const TextStyle(color: kMuted),
                             ),
                             const SizedBox(height: 10),
-                            for (final item in order.items)
+                            const Text(
+                              'Picking list - sorted by aisle / rack / shelf',
+                              style: TextStyle(
+                                color: kGreen,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            for (final item in _pickingItems(order))
                               Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
+                                padding: const EdgeInsets.only(bottom: 6),
                                 child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: <Widget>[
                                     OrderItemThumb(item: item, size: 32),
                                     const SizedBox(width: 8),
                                     Expanded(
-                                      child: Text(
-                                        '${item.qty} x ${item.name} (${item.unit}) - ${money(item.lineTotal)}',
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Text(
+                                            '${item.qty} x ${item.name} (${item.unit}) - ${money(item.lineTotal)}',
+                                          ),
+                                          Text(
+                                            _orderItemLocation(order, item),
+                                            style: const TextStyle(
+                                              color: kGreen,
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
@@ -935,6 +990,7 @@ class _AdminShellState extends State<AdminShell> {
               (query.isEmpty ||
               product.name.toLowerCase().contains(query) ||
               product.category.toLowerCase().contains(query) ||
+              product.locationSearchText.contains(query) ||
               (product.internalBarcode ?? '').contains(query) ||
               (product.barcode ?? '').toLowerCase().contains(query)),
         )
@@ -1044,7 +1100,7 @@ class _AdminShellState extends State<AdminShell> {
             child: TextField(
               onChanged: (value) => setState(() => productSearch = value),
               decoration: const InputDecoration(
-                hintText: 'Search product, category or barcode...',
+                hintText: 'Search product, category, barcode or aisle...',
                 prefixIcon: Icon(Icons.search, color: kGreen),
               ),
             ),
@@ -1146,6 +1202,8 @@ class _AdminShellState extends State<AdminShell> {
                             'Cobblebank stock ${product.stockAt('cobblebank')} - '
                             'Delahey stock ${product.stockAt('delahey')}\n'
                             '${branchNamesLabel(product.branchIds)}'
+                            '${product.hasLocationAt('cobblebank') ? '\n📍 Cobblebank: ${product.locationLabelAt('cobblebank')}' : ''}'
+                            '${product.hasLocationAt('delahey') ? '\n📍 Delahey: ${product.locationLabelAt('delahey')}' : ''}'
                             '${product.hasInternalBarcode ? '\n${internalBarcodeLabel(product.internalBarcode)}' : '\nNo Kisaan barcode yet'}'
                             '${product.barcode != null ? ' - manufacturer ${product.barcode}' : ''}'
                             '${product.isSample ? ' - Extracted, sample price' : ''}'
@@ -1285,6 +1343,24 @@ class _AdminShellState extends State<AdminShell> {
     );
     final delaheyStock = TextEditingController(
       text: existing == null ? '20' : '${existing.stockAt('delahey')}',
+    );
+    final cobblebankAisle = TextEditingController(
+      text: existing?.locationAt('cobblebank').aisle ?? '',
+    );
+    final cobblebankRack = TextEditingController(
+      text: existing?.locationAt('cobblebank').rack ?? '',
+    );
+    final cobblebankShelf = TextEditingController(
+      text: existing?.locationAt('cobblebank').shelf ?? '',
+    );
+    final delaheyAisle = TextEditingController(
+      text: existing?.locationAt('delahey').aisle ?? '',
+    );
+    final delaheyRack = TextEditingController(
+      text: existing?.locationAt('delahey').rack ?? '',
+    );
+    final delaheyShelf = TextEditingController(
+      text: existing?.locationAt('delahey').shelf ?? '',
     );
     var atCobblebank = existing?.availableAt('cobblebank') ?? true;
     var atDelahey = existing?.availableAt('delahey') ?? true;
@@ -1546,6 +1622,97 @@ class _AdminShellState extends State<AdminShell> {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Store location (optional)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          color: kGreen,
+                        ),
+                      ),
+                      const Text(
+                        'Aisle / rack / shelf can be different at each branch. '
+                        'Used for stock search, order picking and shelf labels.',
+                        style: TextStyle(color: kMuted, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Cobblebank location',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextFormField(
+                              controller: cobblebankAisle,
+                              decoration: const InputDecoration(
+                                labelText: 'Aisle no.',
+                                hintText: '3',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextFormField(
+                              controller: cobblebankRack,
+                              decoration: const InputDecoration(
+                                labelText: 'Rack no.',
+                                hintText: 'R2',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextFormField(
+                              controller: cobblebankShelf,
+                              decoration: const InputDecoration(
+                                labelText: 'Shelf no.',
+                                hintText: 'S1',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Delahey location',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextFormField(
+                              controller: delaheyAisle,
+                              decoration: const InputDecoration(
+                                labelText: 'Aisle no.',
+                                hintText: '3',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextFormField(
+                              controller: delaheyRack,
+                              decoration: const InputDecoration(
+                                labelText: 'Rack no.',
+                                hintText: 'R2',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextFormField(
+                              controller: delaheyShelf,
+                              decoration: const InputDecoration(
+                                labelText: 'Shelf no.',
+                                hintText: 'S1',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Popular groceries'),
@@ -1664,6 +1831,18 @@ class _AdminShellState extends State<AdminShell> {
         'cobblebank': int.parse(cobblebankStock.text.trim()),
         'delahey': int.parse(delaheyStock.text.trim()),
       },
+      locationByBranch: <String, StoreLocation>{
+        'cobblebank': StoreLocation(
+          aisle: cobblebankAisle.text.trim(),
+          rack: cobblebankRack.text.trim(),
+          shelf: cobblebankShelf.text.trim(),
+        ),
+        'delahey': StoreLocation(
+          aisle: delaheyAisle.text.trim(),
+          rack: delaheyRack.text.trim(),
+          shelf: delaheyShelf.text.trim(),
+        ),
+      },
       branchIds: <String>[
         if (atCobblebank) 'cobblebank',
         if (atDelahey) 'delahey',
@@ -1753,10 +1932,27 @@ class _AdminShellState extends State<AdminShell> {
       child: Row(
         children: <Widget>[
           SizedBox(
-            width: 92,
-            child: Text(
-              branch.name,
-              style: const TextStyle(fontWeight: FontWeight.w800),
+            width: 118,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  branch.name,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  product.hasLocationAt(branch.id)
+                      ? '📍 ${product.locationLabelAt(branch.id)}'
+                      : 'No aisle/rack set',
+                  style: TextStyle(
+                    color: product.hasLocationAt(branch.id)
+                        ? kGreen
+                        : kMuted,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
           ),
           Chip(
@@ -1919,7 +2115,18 @@ class _AdminShellState extends State<AdminShell> {
       }
       if (query.isNotEmpty &&
           !product.name.toLowerCase().contains(query) &&
-          !product.category.toLowerCase().contains(query)) {
+          !product.category.toLowerCase().contains(query) &&
+          !product.locationSearchText.contains(query) &&
+          !(product.internalBarcode ?? '').contains(query) &&
+          !(product.barcode ?? '').toLowerCase().contains(query)) {
+        return false;
+      }
+      if (stockLocationFilter == 'Location set' &&
+          !branchMatches(product, product.hasLocationAt)) {
+        return false;
+      }
+      if (stockLocationFilter == 'No location' &&
+          branchMatches(product, product.hasLocationAt)) {
         return false;
       }
       if (stockFilter == 'Low') {
@@ -1933,6 +2140,28 @@ class _AdminShellState extends State<AdminShell> {
       }
       return true;
     }).toList();
+    visible.sort((a, b) {
+      if (stockSort == 'Name') {
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      }
+      if (stockSort == 'Low stock') {
+        final branchIds =
+            branchFilter == 'all' ? kAllBranchIds : <String>[branchFilter];
+        int lowest(Product product) => branchIds
+            .where(product.availableAt)
+            .map(product.stockAt)
+            .fold<int>(1 << 30, (min, value) => value < min ? value : min);
+        final byStock = lowest(a).compareTo(lowest(b));
+        if (byStock != 0) return byStock;
+      }
+      final primaryBranch =
+          branchFilter == 'all' ? kDefaultBranchId : branchFilter;
+      var result = compareProductStoreLocation(a, b, primaryBranch);
+      if (result == 0 && branchFilter == 'all') {
+        result = compareProductStoreLocation(a, b, 'delahey');
+      }
+      return result;
+    });
     final movements = store.movementsFor(branchFilter).take(20).toList();
 
     return ListView(
@@ -2037,7 +2266,7 @@ class _AdminShellState extends State<AdminShell> {
         TextField(
           onChanged: (value) => setState(() => stockSearch = value),
           decoration: const InputDecoration(
-            hintText: 'Search stock, product or category...',
+            hintText: 'Search stock, product, barcode or aisle/rack...',
             prefixIcon: Icon(Icons.search, color: kGreen),
           ),
         ),
@@ -2049,12 +2278,41 @@ class _AdminShellState extends State<AdminShell> {
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
+          runSpacing: 6,
           children: <Widget>[
             for (final filter in <String>['All', 'Low', 'Out'])
               ChoiceChip(
                 label: Text(filter == 'All' ? 'All stock' : '$filter stock'),
                 selected: stockFilter == filter,
                 onSelected: (_) => setState(() => stockFilter = filter),
+              ),
+            for (final filter in <String>[
+              'All locations',
+              'Location set',
+              'No location',
+            ])
+              ChoiceChip(
+                label: Text(filter),
+                selected: stockLocationFilter == filter,
+                onSelected: (_) =>
+                    setState(() => stockLocationFilter = filter),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            const Text(
+              'Sort:',
+              style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
+            ),
+            for (final sort in <String>['Aisle', 'Name', 'Low stock'])
+              ChoiceChip(
+                label: Text(sort),
+                selected: stockSort == sort,
+                onSelected: (_) => setState(() => stockSort = sort),
               ),
           ],
         ),

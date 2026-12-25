@@ -2702,6 +2702,7 @@ class AdminStore extends ChangeNotifier {
     String? imageUrl,
     required String branchId,
     required int qty,
+    StoreLocation location = const StoreLocation(),
   }) async {
     final product = Product(
       id: _newProductId(name),
@@ -2710,6 +2711,10 @@ class AdminStore extends ChangeNotifier {
       unit: unit.trim(),
       price: sellingPrice,
       stockByBranch: <String, int>{'cobblebank': 0, 'delahey': 0},
+      locationByBranch: <String, StoreLocation>{
+        for (final id in kAllBranchIds)
+          id: id == branchId ? location : const StoreLocation(),
+      },
       branchIds: <String>[branchId],
       emoji: categoryIconEmoji(category, categoryByName(category)?.emoji),
       imageUrl: imageUrl?.trim().isEmpty ?? true ? null : imageUrl!.trim(),

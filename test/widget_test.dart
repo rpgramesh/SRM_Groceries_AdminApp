@@ -442,4 +442,48 @@ void main() {
     expect(normalizePromoCode(' kickstart 101 '), 'KICKSTART101');
     expect(normalizePromoCode('Kisaan-10'), 'KISAAN10');
   });
+
+  test('store location is per branch and backward compatible', () {
+    final product = Product.fromMap('loc', <String, dynamic>{
+      'name': 'Rice',
+      'category': 'Atta & Rice',
+      'unit': '5 kg',
+      'price': 10,
+      'locationByBranch': <String, dynamic>{
+        'cobblebank': <String, dynamic>{
+          'aisle': '3',
+          'rack': 'R2',
+          'shelf': 'S1',
+        },
+        'delahey': <String, dynamic>{'aisle': '7'},
+      },
+    });
+    expect(product.locationLabelAt('cobblebank'),
+        'Aisle 3 · Rack R2 · Shelf S1');
+    expect(product.locationLabelAt('delahey'), 'Aisle 7');
+    expect(product.toMap()['locationByBranch'], isA<Map>());
+    final legacy = Product.fromMap('legacy', <String, dynamic>{
+      'name': 'Dal',
+      'category': 'Atta & Rice',
+      'unit': '1 kg',
+      'price': 5,
+      'aisleNumber': '2',
+      'rackNumber': 'B',
+    });
+    expect(legacy.locationLabelAt('cobblebank'), 'Aisle 2 · Rack B');
+    final aisle10 = Product(
+      id: 'a10', name: 'A10', category: 'Snacks', unit: '1', price: 1,
+      locationByBranch: const <String, StoreLocation>{
+        'cobblebank': StoreLocation(aisle: '10'),
+      },
+    );
+    final aisle2 = Product(
+      id: 'a2', name: 'A2', category: 'Snacks', unit: '1', price: 1,
+      locationByBranch: const <String, StoreLocation>{
+        'cobblebank': StoreLocation(aisle: '2'),
+      },
+    );
+    expect(compareProductStoreLocation(aisle2, aisle10, 'cobblebank'),
+        lessThan(0));
+  });
 }

@@ -31,11 +31,15 @@ String barcodeLabelsFileName(String branchName, String size) {
 Future<bool> printBarcodeLabels({
   required List<BarcodeLabelPrintItem> items,
   required String branchName,
+  String branchId = kDefaultBranchId,
+  bool showLocation = true,
   required String size,
 }) async {
   final bytes = await buildBarcodeLabelsPdf(
     items: items,
     branchName: branchName,
+    branchId: branchId,
+    showLocation: showLocation,
     size: size,
   );
   return Printing.layoutPdf(
@@ -47,11 +51,15 @@ Future<bool> printBarcodeLabels({
 Future<bool> shareBarcodeLabelsPdf({
   required List<BarcodeLabelPrintItem> items,
   required String branchName,
+  String branchId = kDefaultBranchId,
+  bool showLocation = true,
   required String size,
 }) async {
   final bytes = await buildBarcodeLabelsPdf(
     items: items,
     branchName: branchName,
+    branchId: branchId,
+    showLocation: showLocation,
     size: size,
   );
   return Printing.sharePdf(
@@ -63,6 +71,8 @@ Future<bool> shareBarcodeLabelsPdf({
 Future<Uint8List> buildBarcodeLabelsPdf({
   required List<BarcodeLabelPrintItem> items,
   required String branchName,
+  String branchId = kDefaultBranchId,
+  bool showLocation = true,
   required String size,
 }) async {
   final labels = <Product>[
@@ -88,6 +98,8 @@ Future<Uint8List> buildBarcodeLabelsPdf({
                 _pdfLabel(
                   product,
                   branchName: branchName,
+                  branchId: branchId,
+                  showLocation: showLocation,
                   widthMm: 62,
                   heightMm: 36,
                   nameSize: 10,
@@ -116,6 +128,8 @@ Future<Uint8List> buildBarcodeLabelsPdf({
           build: (_) => _pdfLabel(
             product,
             branchName: branchName,
+            branchId: branchId,
+            showLocation: showLocation,
             widthMm: widthMm - 2.4,
             heightMm: heightMm - 2.4,
             nameSize: size == '38x25' ? 7.5 : 9,
@@ -135,6 +149,8 @@ Future<Uint8List> buildBarcodeLabelsPdf({
 pw.Widget _pdfLabel(
   Product product, {
   required String branchName,
+  required String branchId,
+  required bool showLocation,
   required double widthMm,
   required double heightMm,
   required double nameSize,
@@ -238,8 +254,14 @@ pw.Widget _pdfLabel(
                           style: pw.TextStyle(fontSize: nameSize, color: ink),
                         ),
                         pw.Text(
-                          _pdfText('$branchName - Kisaan Foods'),
-                          style: pw.TextStyle(fontSize: detailSize),
+                          _pdfText(
+                            '$branchName - Kisaan Foods'
+                            '${showLocation && product.hasLocationAt(branchId) ? ' - ${product.locationLabelAt(branchId)}' : ''}',
+                          ),
+                          style: pw.TextStyle(
+                            fontSize: detailSize,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
                         ),
                       ],
                     ),

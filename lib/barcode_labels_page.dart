@@ -43,6 +43,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
   bool _generating = false;
   bool _printing = false;
   bool _seededSelection = false;
+  bool _showLocation = true;
 
   AdminStore get store => widget.store;
 
@@ -59,6 +60,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
       if (query.isEmpty) return true;
       return product.name.toLowerCase().contains(query) ||
           product.category.toLowerCase().contains(query) ||
+          product.locationSearchText.contains(query) ||
           (product.internalBarcode ?? '').contains(query) ||
           (product.barcode ?? '').toLowerCase().contains(query);
     }).toList();
@@ -184,7 +186,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
               TextField(
                 onChanged: (value) => setState(() => _search = value),
                 decoration: const InputDecoration(
-                  hintText: 'Search product, category or barcode...',
+                  hintText: 'Search product, category, barcode or aisle...',
                   prefixIcon: Icon(Icons.search, color: kGreen),
                 ),
               ),
@@ -281,7 +283,18 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show store location on shelf label'),
+                subtitle: const Text(
+                  'Prints aisle / rack / shelf for the selected label '
+                  'branch when Admin has set it.',
+                ),
+                value: _showLocation,
+                activeThumbColor: kGreen,
+                onChanged: (value) => setState(() => _showLocation = value),
+              ),
+              const SizedBox(height: 4),
               Row(
                 children: <Widget>[
                   Expanded(
@@ -609,7 +622,8 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                             ),
                           ),
                           Text(
-                            '${branchById(_branchId).name} - Kisaan Foods',
+                            '${branchById(_branchId).name} - Kisaan Foods'
+                            '${_showLocation && product.hasLocationAt(_branchId) ? '\n${product.locationLabelAt(_branchId)}' : ''}',
                             style: TextStyle(
                               fontSize: small ? 10 : 11,
                               color: Colors.black54,
@@ -749,6 +763,8 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
       final printed = await printBarcodeLabels(
         items: printItems,
         branchName: branchById(_branchId).name,
+        branchId: _branchId,
+        showLocation: _showLocation,
         size: _size,
       );
       if (!mounted) return;
@@ -783,6 +799,8 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
       final shared = await shareBarcodeLabelsPdf(
         items: _printItems,
         branchName: branchById(_branchId).name,
+        branchId: _branchId,
+        showLocation: _showLocation,
         size: _size,
       );
       if (!mounted) return;
@@ -812,14 +830,15 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
 
   Future<void> _copySheet() async {
     final buffer = StringBuffer(
-      'Product\tPrice\tUnit price\tSize\tBranch\tKisaan barcode\t'
-      'Manufacturer barcode\tQuantity\tLabel size\n',
+      'Product\tPrice\tUnit price\tSize\tBranch\tStore location\t'
+      'Kisaan barcode\tManufacturer barcode\tQuantity\tLabel size\n',
     );
     for (final product in _scopeChosen) {
       buffer.writeln(
         '${product.name}\t${money(product.price)}\t'
         '${unitPriceLabel(product.price, product.unit, name: product.name)}\t${product.unit}\t'
         '${branchById(_branchId).name}\t'
+        '${_showLocation ? product.locationLabelAt(_branchId) : ''}\t'
         '${product.internalBarcode ?? ''}\t${product.barcode ?? ''}\t'
         '${_qty[product.id] ?? 1}\t'
         '${_size == 'a4' ? 'A4 sheet' : '$_size mm'}',

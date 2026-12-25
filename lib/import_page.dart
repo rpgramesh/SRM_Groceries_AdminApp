@@ -121,6 +121,9 @@ class _ImportPageState extends State<ImportPage> {
   final TextEditingController newSell = TextEditingController();
   final TextEditingController newCost = TextEditingController();
   final TextEditingController newImageUrl = TextEditingController();
+  final TextEditingController newAisle = TextEditingController();
+  final TextEditingController newRack = TextEditingController();
+  final TextEditingController newShelf = TextEditingController();
   String newCategory = kCategories.first;
 
   AdminStore get store => widget.store;
@@ -152,6 +155,9 @@ class _ImportPageState extends State<ImportPage> {
     newSell.dispose();
     newCost.dispose();
     newImageUrl.dispose();
+    newAisle.dispose();
+    newRack.dispose();
+    newShelf.dispose();
     super.dispose();
   }
 
@@ -937,6 +943,17 @@ class _ImportPageState extends State<ImportPage> {
                       '${product.stockAt('delahey')}',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
+                    Text(
+                      product.hasLocationAt(sheetBranch)
+                          ? '📍 ${branchById(sheetBranch).name}: '
+                              '${product.locationLabelAt(sheetBranch)}'
+                          : '📍 No aisle/rack set for '
+                              '${branchById(sheetBranch).name} yet',
+                      style: const TextStyle(
+                        color: kGreen,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                     Row(
                       children: <Widget>[
                         const Text(
@@ -1102,6 +1119,11 @@ class _ImportPageState extends State<ImportPage> {
                 imageUrl: imageUrl,
                 branchId: sheetBranch,
                 qty: qty,
+                location: StoreLocation(
+                  aisle: newAisle.text.trim(),
+                  rack: newRack.text.trim(),
+                  shelf: newShelf.text.trim(),
+                ),
               );
               if (!sheetContext.mounted) return;
               final product = result.$1;
@@ -1366,6 +1388,58 @@ class _ImportPageState extends State<ImportPage> {
                       _sheetBranchSelector(
                         sheetBranch,
                         (value) => setSheetState(() => sheetBranch = value),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Store location for selected branch (optional)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          color: kGreen,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              controller: newAisle,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Aisle no.',
+                                hintText: '3',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: newRack,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Rack no.',
+                                hintText: 'R2',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: newShelf,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Shelf no.',
+                                hintText: 'S1',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Location stays filled for the next scan, so a '
+                        'whole rack can be added quickly. Clear it if '
+                        'the next item is elsewhere.',
+                        style: TextStyle(color: kMuted, fontSize: 12),
                       ),
                       const SizedBox(height: 10),
                       TextField(
