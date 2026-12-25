@@ -1698,7 +1698,7 @@ class AdminStore extends ChangeNotifier {
     List<StockMovement> newMovements, {
     ShopOrder? order,
   }) async {
-    await _write(() async {
+    return _write(() async {
       final db = FirebaseFirestore.instance;
       final batch = db.batch();
       for (final product in changedProducts) {
@@ -2592,9 +2592,9 @@ class AdminStore extends ChangeNotifier {
           price: line.sellingPrice,
           stockByBranch: <String, int>{'cobblebank': 0, 'delahey': 0},
           branchIds: <String>[branchId],
-          barcode: line.barcode?.trim().isEmpty ?? true
+          barcode: normalizeBarcodeCode(line.barcode).isEmpty
               ? null
-              : line.barcode!.trim(),
+              : normalizeBarcodeCode(line.barcode),
           costPrice: line.costPrice > 0 ? line.costPrice : null,
         );
         product.internalBarcode = _uniqueInternalBarcode(product);
@@ -2603,7 +2603,7 @@ class AdminStore extends ChangeNotifier {
       } else {
         updated++;
         if (line.costPrice > 0) product.costPrice = line.costPrice;
-        final code = line.barcode?.trim() ?? '';
+        final code = normalizeBarcodeCode(line.barcode);
         if (code.isNotEmpty &&
             !barcodeCodesMatch(product.internalBarcode, code)) {
           product.barcode = code;
@@ -2651,13 +2651,15 @@ class AdminStore extends ChangeNotifier {
   }
 
   /// Add scanned stock to an existing product at one branch.
-  Future<void> addStockFromScan(
+  Future<String?> addStockFromScan(
     Product product,
     String branchId,
     int qty,
   ) async {
-    if (qty <= 0) return;
-    if (!product.branchIds.contains(branchId)) {
+    if (qty <= 0) return 'Quantity must be at least 1.';
+    final wasSoldAtBranch = product.branchIds.contains(branchId);
+    final beforeStock = product.stockAt(branchId);
+    if (!wasSoldAtBranch) {
       product.branchIds = <String>[...product.branchIds, branchId];
     }
     final after = product.stockAt(branchId) + qty;
@@ -2671,21 +2673,33 @@ class AdminStore extends ChangeNotifier {
     );
     stockMovements = <StockMovement>[movement, ...stockMovements];
     notifyListeners();
-    await _persistImportedProducts(
+    final error = await _persistImportedProducts(
       <Product>[product],
       <StockMovement>[movement],
     );
+    if (error != null) {
+      product.stockByBranch[branchId] = beforeStock;
+      if (!wasSoldAtBranch) {
+        product.branchIds =
+            product.branchIds.where((id) => id != branchId).toList();
+      }
+      stockMovements =
+          stockMovements.where((item) => item.id != movement.id).toList();
+      notifyListeners();
+    }
+    return error;
   }
 
   /// Create a product from an unknown barcode, with starting stock at
   /// the chosen branch and a movement entry.
-  Future<Product> createProductFromScan({
+  Future<(Product, String?)> createProductFromScan({
     required String barcode,
     required String name,
     required String category,
     required String unit,
     required double sellingPrice,
     double? costPrice,
+    String? imageUrl,
     required String branchId,
     required int qty,
   }) async {
@@ -2697,7 +2711,11 @@ class AdminStore extends ChangeNotifier {
       price: sellingPrice,
       stockByBranch: <String, int>{'cobblebank': 0, 'delahey': 0},
       branchIds: <String>[branchId],
-      barcode: barcode.trim().isEmpty ? null : barcode.trim(),
+      emoji: categoryIconEmoji(category, categoryByName(category)?.emoji),
+      imageUrl: imageUrl?.trim().isEmpty ?? true ? null : imageUrl!.trim(),
+      barcode: normalizeBarcodeCode(barcode).isEmpty
+          ? null
+          : normalizeBarcodeCode(barcode),
       costPrice: costPrice,
     );
     product.internalBarcode = _uniqueInternalBarcode(product);
@@ -2713,21 +2731,27 @@ class AdminStore extends ChangeNotifier {
     );
     stockMovements = <StockMovement>[movement, ...stockMovements];
     notifyListeners();
-    await _persistImportedProducts(
+    final error = await _persistImportedProducts(
       <Product>[product],
       <StockMovement>[movement],
     );
-    return product;
+    if (error != null) {
+      products = products.where((item) => item.id != product.id).toList();
+      stockMovements =
+          stockMovements.where((item) => item.id != movement.id).toList();
+      notifyListeners();
+    }
+    return (product, error);
   }
 
   /// Persist full product documents (new/imported fields included)
   /// plus movement entries in one Firestore batch. No-op in sample
   /// mode, where the in-memory lists are the record.
-  Future<void> _persistImportedProducts(
+  Future<String?> _persistImportedProducts(
     List<Product> changedProducts,
     List<StockMovement> newMovements,
   ) async {
-    await _write(() async {
+    return _write(() async {
       final db = FirebaseFirestore.instance;
       final batch = db.batch();
       for (final product in changedProducts) {

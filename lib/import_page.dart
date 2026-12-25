@@ -9,7 +9,12 @@
 // code entry. Known barcode adds stock; unknown barcode opens a
 // create-product form prefilled with the code.
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -20,6 +25,20 @@ import 'models.dart';
 import 'product_thumb.dart';
 import 'ocr/ocr_service.dart';
 import 'store.dart';
+
+class _PublicProductLookup {
+  const _PublicProductLookup({
+    required this.name,
+    required this.unit,
+    required this.categories,
+    required this.imageUrl,
+  });
+
+  final String name;
+  final String unit;
+  final String categories;
+  final String imageUrl;
+}
 
 class ImportPage extends StatefulWidget {
   const ImportPage({super.key, required this.store, this.initialMode = 0});
@@ -93,12 +112,15 @@ class _ImportPageState extends State<ImportPage> {
   DateTime? lastCodeAt;
   Product? foundProduct;
   String? unknownCode;
+  String? unknownRawCode;
+  bool sheetOpen = false;
   int scanQty = 1;
   final List<String> sessionLog = <String>[];
   final TextEditingController newName = TextEditingController();
   final TextEditingController newUnit = TextEditingController();
   final TextEditingController newSell = TextEditingController();
   final TextEditingController newCost = TextEditingController();
+  final TextEditingController newImageUrl = TextEditingController();
   String newCategory = kCategories.first;
 
   AdminStore get store => widget.store;
@@ -129,6 +151,7 @@ class _ImportPageState extends State<ImportPage> {
     newUnit.dispose();
     newSell.dispose();
     newCost.dispose();
+    newImageUrl.dispose();
     super.dispose();
   }
 
@@ -626,110 +649,162 @@ class _ImportPageState extends State<ImportPage> {
 
   // ---------- Barcode scan ----------
 
-  void _handleCode(String code) {
-    final trimmed = code.trim();
-    if (trimmed.isEmpty) return;
+  Future<void> _stopCamera() async {
+    if (!showScanner) return;
+    if (mounted) setState(() => showScanner = false);
+    try {
+      await scanner.stop();
+    } catch (_) {
+      // The preview is already removed; manual entry still works.
+    }
+  }
+
+  Future<void> _restartCamera() async {
+    if (!mounted || !cameraScannerSupported) return;
+    setState(() => showScanner = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await scanner.start();
+      } catch (_) {
+        // MobileScanner also starts when its preview is mounted.
+      }
+    });
+  }
+
+  Future<void> _handleCode(String code, {bool fromCamera = false}) async {
+    final raw = code.trim();
+    final normalized = normalizeBarcodeCode(raw);
+    if (normalized.isEmpty || sheetOpen) return;
     final now = DateTime.now();
-    if (lastCode == trimmed &&
+    if (fromCamera &&
+        lastCode == normalized &&
         lastCodeAt != null &&
-        now.difference(lastCodeAt!) < const Duration(seconds: 3)) {
+        now.difference(lastCodeAt!) < const Duration(seconds: 2)) {
       return;
     }
-    lastCode = trimmed;
+    final wasScanning = showScanner;
+    await _stopCamera();
+    if (!mounted) return;
+    lastCode = normalized;
     lastCodeAt = now;
-    final product = store.productByBarcode(trimmed);
+    manualCode.text = normalized;
+    final product = store.productByBarcode(normalized);
     setState(() {
       foundProduct = product;
-      unknownCode = product == null ? trimmed : null;
+      unknownCode = product == null ? normalized : null;
+      unknownRawCode = product == null ? raw : null;
       scanQty = 1;
       if (product == null) {
         newName.clear();
         newUnit.clear();
         newSell.clear();
         newCost.clear();
+        newImageUrl.clear();
         newCategory = store.activeCategoryNames.isEmpty
             ? kCategories.first
             : store.activeCategoryNames.first;
       }
     });
-    if (product == null) {
-      _snack('New barcode $trimmed - fill product details to create it.');
+    if (product != null) {
+      await _openExistingProductSheet(product, wasScanning: wasScanning);
+    } else {
+      await _openNewProductSheet(
+        normalized,
+        rawCode: raw,
+        wasScanning: wasScanning,
+      );
     }
   }
 
-  Future<void> _addScannedStock() async {
-    final product = foundProduct;
-    if (product == null) return;
-    await store.addStockFromScan(product, branchId, scanQty);
-    if (!mounted) return;
-    setState(() {
-      sessionLog.insert(
-        0,
-        '+$scanQty ${product.name} to ${branchById(branchId).name} '
-        '(stock now ${product.stockAt(branchId)})',
+  Future<_PublicProductLookup?> _lookupPublicProduct(String barcode) async {
+    if (!RegExp(r'^\d{8}$|^\d{12,13}$').hasMatch(barcode)) return null;
+    try {
+      final uri = Uri.https(
+        'world.openfoodfacts.org',
+        '/api/v2/product/$barcode.json',
+        <String, String>{
+          'fields':
+              'product_name,brands,quantity,categories,image_front_url,image_url,code',
+        },
       );
-      if (continuous) {
-        foundProduct = null;
-        manualCode.clear();
-        lastCode = null;
+      final response = await http
+          .get(uri, headers: const <String, String>{
+            'Accept': 'application/json',
+          })
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic> || decoded['status'] != 1) {
+        return null;
       }
-    });
-    _snack('Stock added. ${continuous ? 'Ready for next scan.' : ''}');
-  }
-
-  Future<void> _createFromScan() async {
-    final code = unknownCode;
-    if (code == null) return;
-    if (newName.text.trim().isEmpty) {
-      _snack('Enter product name first.');
-      return;
-    }
-    final sell = double.tryParse(newSell.text.trim()) ?? 0;
-    if (sell <= 0) {
-      _snack('Enter selling price first.');
-      return;
-    }
-    final product = await store.createProductFromScan(
-      barcode: code,
-      name: newName.text,
-      category: newCategory,
-      unit: newUnit.text,
-      sellingPrice: sell,
-      costPrice: double.tryParse(newCost.text.trim()),
-      branchId: branchId,
-      qty: scanQty,
-    );
-    if (!mounted) return;
-    setState(() {
-      sessionLog.insert(
-        0,
-        'Created ${product.name} +$scanQty to '
-        '${branchById(branchId).name}',
+      final product = decoded['product'];
+      if (product is! Map) return null;
+      String text(String key) => (product[key] ?? '').toString().trim();
+      final brand = text('brands').split(',').first.trim();
+      var name = text('product_name');
+      if (brand.isNotEmpty &&
+          name.isNotEmpty &&
+          !name.toLowerCase().startsWith(brand.toLowerCase())) {
+        name = '$brand $name';
+      }
+      if (name.isEmpty) return null;
+      final image = text('image_front_url').isNotEmpty
+          ? text('image_front_url')
+          : text('image_url');
+      return _PublicProductLookup(
+        name: name,
+        unit: text('quantity'),
+        categories: text('categories'),
+        imageUrl: image.startsWith('http') ? image : '',
       );
-      unknownCode = null;
-      foundProduct = continuous ? null : product;
-      manualCode.clear();
-      lastCode = null;
-    });
-    _snack('Product created and stock added.');
+    } catch (_) {
+      return null;
+    }
   }
 
-  Widget _qtyStepper() {
+  Widget _sheetBranchSelector(
+    String selected,
+    ValueChanged<String> onChanged,
+  ) {
+    return Row(
+      children: <Widget>[
+        for (final branch in kBranches) ...<Widget>[
+          Expanded(
+            child: ChoiceChip(
+              label: SizedBox(
+                width: double.infinity,
+                child: Text(branch.name, textAlign: TextAlign.center),
+              ),
+              selected: selected == branch.id,
+              onSelected: (_) => onChanged(branch.id),
+            ),
+          ),
+          if (branch != kBranches.last) const SizedBox(width: 8),
+        ],
+      ],
+    );
+  }
+
+  Widget _qtyStepper({
+    required int value,
+    required ValueChanged<int> onChanged,
+  }) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         IconButton(
           tooltip: 'Less',
-          onPressed: scanQty > 1 ? () => setState(() => scanQty--) : null,
+          visualDensity: VisualDensity.compact,
+          onPressed: value > 1 ? () => onChanged(value - 1) : null,
           icon: const Icon(Icons.remove_circle_outline, color: kGreen),
         ),
         SizedBox(
-          width: 44,
+          width: 38,
           child: Text(
-            '$scanQty',
+            '$value',
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 18,
+              fontSize: 17,
               fontWeight: FontWeight.w900,
               color: kGreen,
             ),
@@ -737,11 +812,629 @@ class _ImportPageState extends State<ImportPage> {
         ),
         IconButton(
           tooltip: 'More',
-          onPressed: () => setState(() => scanQty++),
+          visualDensity: VisualDensity.compact,
+          onPressed: () => onChanged(value + 1),
           icon: const Icon(Icons.add_circle_outline, color: kGreen),
         ),
       ],
     );
+  }
+
+  Future<void> _openExistingProductSheet(
+    Product product, {
+    required bool wasScanning,
+  }) async {
+    if (sheetOpen || !mounted) return;
+    sheetOpen = true;
+    var sheetBranch = branchId;
+    var qty = 1;
+    var busy = false;
+    String? error;
+    final continueScanning = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            Future<void> save(bool continueAfterSave) async {
+              if (busy) return;
+              setSheetState(() {
+                busy = true;
+                error = null;
+              });
+              final saveError =
+                  await store.addStockFromScan(product, sheetBranch, qty);
+              if (!sheetContext.mounted) return;
+              if (saveError != null) {
+                setSheetState(() {
+                  busy = false;
+                  error = saveError;
+                });
+                return;
+              }
+              if (mounted) {
+                setState(() {
+                  branchId = sheetBranch;
+                  sessionLog.insert(
+                    0,
+                    '+$qty ${product.name} to '
+                    '${branchById(sheetBranch).name} '
+                    '(stock now ${product.stockAt(sheetBranch)})',
+                  );
+                  foundProduct = null;
+                  manualCode.clear();
+                  lastCode = null;
+                });
+              }
+              Navigator.of(sheetContext).pop(continueAfterSave);
+            }
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        ProductThumb(product: product, size: 48),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              const Text(
+                                'Product found - add stock',
+                                style: TextStyle(
+                                  color: kMuted,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                product.name,
+                                style: const TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w900,
+                                  color: kGreen,
+                                ),
+                              ),
+                              Text(
+                                '${product.category} - ${product.unit} - '
+                                '${money(product.price)}',
+                                style: const TextStyle(color: kMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Close',
+                          onPressed:
+                              busy ? null : () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _sheetBranchSelector(
+                      sheetBranch,
+                      (value) => setSheetState(() => sheetBranch = value),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Stock now: Cobblebank '
+                      '${product.stockAt('cobblebank')}, Delahey '
+                      '${product.stockAt('delahey')}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Row(
+                      children: <Widget>[
+                        const Text(
+                          'Add quantity',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        const Spacer(),
+                        _qtyStepper(
+                          value: qty,
+                          onChanged: (value) =>
+                              setSheetState(() => qty = value),
+                        ),
+                      ],
+                    ),
+                    if (error != null) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Text(
+                        error!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: busy ? null : () => save(false),
+                            child: const Text('Add stock'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: FilledButton.icon(
+                            onPressed: busy ? null : () => save(true),
+                            icon: busy
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.qr_code_scanner),
+                            label: const Text('Add & continue scanning'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    sheetOpen = false;
+    if (!mounted) return;
+    if (continueScanning == true) {
+      _snack('Stock added. Ready for next scan.');
+      await _restartCamera();
+    } else if (continueScanning == false) {
+      _snack('Stock added.');
+    }
+  }
+
+  Future<void> _openNewProductSheet(
+    String barcode, {
+    required String rawCode,
+    required bool wasScanning,
+  }) async {
+    if (sheetOpen || !mounted) return;
+    sheetOpen = true;
+    var sheetBranch = branchId;
+    var qty = 1;
+    var busy = false;
+    var categoryTouched = false;
+    String? error;
+    var lookupStatus = 'Checking public product database...';
+    var lookupBusy = true;
+    StateSetter? updateSheet;
+
+    void refreshSheet() {
+      if (sheetOpen && updateSheet != null) updateSheet!(() {});
+    }
+
+    unawaited(() async {
+      final lookup = await _lookupPublicProduct(barcode);
+      if (!mounted || unknownCode != barcode) return;
+      lookupBusy = false;
+      if (lookup == null) {
+        lookupStatus =
+            'No public product match found. Enter the pack details below.';
+      } else {
+        if (newName.text.trim().isEmpty) newName.text = lookup.name;
+        if (newUnit.text.trim().isEmpty) newUnit.text = lookup.unit;
+        if (newImageUrl.text.trim().isEmpty) {
+          newImageUrl.text = lookup.imageUrl;
+        }
+        if (!categoryTouched) {
+          newCategory = guessCategory('${lookup.name} ${lookup.categories}');
+        }
+        lookupStatus =
+            'Public match from Open Food Facts. Please check name, unit and photo before saving.';
+      }
+      refreshSheet();
+    }());
+
+    final gtin14 = scannedGtin14Code(rawCode);
+    final continueScanning = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            updateSheet = setSheetState;
+
+            Future<void> save(bool continueAfterSave) async {
+              if (busy) return;
+              final name = newName.text.trim();
+              final sell = double.tryParse(newSell.text.trim()) ?? 0;
+              final costText = newCost.text.trim();
+              final cost = costText.isEmpty ? null : double.tryParse(costText);
+              final imageUrl = newImageUrl.text.trim();
+              String? validation;
+              if (name.isEmpty) {
+                validation = 'Enter product name.';
+              } else if (sell <= 0 || !sell.isFinite) {
+                validation = 'Enter selling price greater than zero.';
+              } else if (costText.isNotEmpty &&
+                  (cost == null || cost < 0 || !cost.isFinite)) {
+                validation = 'Enter a valid cost price, or leave it blank.';
+              } else if (imageUrl.isNotEmpty &&
+                  !imageUrl.startsWith('https://') &&
+                  !imageUrl.startsWith('http://')) {
+                validation = 'Photo URL must start with https:// or http://.';
+              }
+              if (validation != null) {
+                setSheetState(() => error = validation);
+                return;
+              }
+              setSheetState(() {
+                busy = true;
+                error = null;
+              });
+              final result = await store.createProductFromScan(
+                barcode: barcode,
+                name: name,
+                category: newCategory,
+                unit: newUnit.text,
+                sellingPrice: sell,
+                costPrice: cost,
+                imageUrl: imageUrl,
+                branchId: sheetBranch,
+                qty: qty,
+              );
+              if (!sheetContext.mounted) return;
+              final product = result.$1;
+              final saveError = result.$2;
+              if (saveError != null) {
+                setSheetState(() {
+                  busy = false;
+                  error = saveError;
+                });
+                return;
+              }
+              if (mounted) {
+                setState(() {
+                  branchId = sheetBranch;
+                  sessionLog.insert(
+                    0,
+                    'Created ${product.name} +$qty to '
+                    '${branchById(sheetBranch).name}',
+                  );
+                  unknownCode = null;
+                  unknownRawCode = null;
+                  foundProduct = null;
+                  manualCode.clear();
+                  lastCode = null;
+                });
+              }
+              Navigator.of(sheetContext).pop(continueAfterSave);
+            }
+
+            final imageUrl = newImageUrl.text.trim();
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 680,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          const CircleAvatar(
+                            backgroundColor: Color(0xFFF3E8C8),
+                            child: Icon(Icons.add_box_outlined, color: kGreen),
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  'New item found',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                    color: kGreen,
+                                  ),
+                                ),
+                                Text(
+                                  'Check details, save, then keep scanning.',
+                                  style: TextStyle(color: kMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close',
+                            onPressed: busy
+                                ? null
+                                : () => Navigator.of(context).pop(),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: <Widget>[
+                          Chip(
+                            avatar: const Icon(Icons.barcode_reader, size: 17),
+                            label: Text('Manufacturer barcode $barcode'),
+                          ),
+                          if (gtin14 != null)
+                            Chip(
+                              avatar: const Icon(Icons.inventory_2_outlined,
+                                  size: 17),
+                              label: Text('Scanned carton GTIN $gtin14'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          if (lookupBusy)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2, right: 8),
+                              child: SizedBox(
+                                width: 15,
+                                height: 15,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            ),
+                          Expanded(
+                            child: Text(
+                              lookupStatus,
+                              style: const TextStyle(
+                                color: kGreen,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          if (imageUrl.startsWith('http')) ...<Widget>[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: Image.network(
+                                imageUrl,
+                                width: 72,
+                                height: 72,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const SizedBox(
+                                  width: 72,
+                                  height: 72,
+                                  child: Icon(
+                                    Icons.image_not_supported_outlined,
+                                    color: kMuted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: TextField(
+                              controller: newName,
+                              autofocus: true,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Product name *',
+                                hintText: 'Example: Pepsi Max 1.25 L',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            flex: 3,
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey<String>(newCategory),
+                              initialValue: newCategory,
+                              isExpanded: true,
+                              decoration:
+                                  const InputDecoration(labelText: 'Category'),
+                              items: _categoryItems(newCategory),
+                              onChanged: (value) {
+                                if (value != null) {
+                                  categoryTouched = true;
+                                  setSheetState(() => newCategory = value);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: newUnit,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Unit / size',
+                                hintText: '1.25 L',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              controller: newCost,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              inputFormatters: <TextInputFormatter>[
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[0-9.]'),
+                                ),
+                              ],
+                              decoration:
+                                  const InputDecoration(labelText: 'Cost A\$'),
+                              onChanged: (value) {
+                                final cost =
+                                    double.tryParse(value.trim()) ?? 0;
+                                if (cost > 0 && newSell.text.trim().isEmpty) {
+                                  newSell.text = suggestedSellingPrice(cost)
+                                      .toStringAsFixed(2);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: newSell,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              inputFormatters: <TextInputFormatter>[
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[0-9.]'),
+                                ),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Selling price A\$ *',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Column(
+                            children: <Widget>[
+                              const Text(
+                                'Stock qty',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: kMuted,
+                                ),
+                              ),
+                              _qtyStepper(
+                                value: qty,
+                                onChanged: (value) =>
+                                    setSheetState(() => qty = value),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _sheetBranchSelector(
+                        sheetBranch,
+                        (value) => setSheetState(() => sheetBranch = value),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: newImageUrl,
+                        keyboardType: TextInputType.url,
+                        onChanged: (_) => setSheetState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Photo URL (optional)',
+                          prefixIcon:
+                              Icon(Icons.photo_outlined, color: kGreen),
+                        ),
+                      ),
+                      if (error != null) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Text(
+                          error!,
+                          style: const TextStyle(
+                            color: Colors.red,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: busy ? null : () => save(false),
+                              child: const Text('Save item'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              onPressed: busy ? null : () => save(true),
+                              icon: busy
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.qr_code_scanner),
+                              label: const Text('Save & continue scanning'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    updateSheet = null;
+    sheetOpen = false;
+    if (!mounted) return;
+    if (continueScanning == true) {
+      _snack('Item saved. Ready for next scan.');
+      await _restartCamera();
+    } else if (continueScanning == false) {
+      _snack('Item saved and stock added.');
+    }
   }
 
   Widget _barcodeTab() {
@@ -759,9 +1452,9 @@ class _ImportPageState extends State<ImportPage> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Scan each product from the pallet, add quantity to branch '
-          'stock. Unknown barcode creates the product. Sample test '
-          'codes: KF-MAGGI-TEST and KF-ATTA-TEST (type manually).',
+          'Scan a pack or carton. Existing items open quick stock; '
+          'new items open a short create form and the camera stops '
+          'until you save.',
           style: TextStyle(color: kMuted),
         ),
         const SizedBox(height: 12),
@@ -772,7 +1465,7 @@ class _ImportPageState extends State<ImportPage> {
             Expanded(
               child: FilledButton.icon(
                 onPressed: cameraScannerSupported
-                    ? () => setState(() => showScanner = !showScanner)
+                    ? () => showScanner ? _stopCamera() : _restartCamera()
                     : null,
                 icon: Icon(
                   showScanner ? Icons.videocam_off : Icons.qr_code_scanner,
@@ -801,7 +1494,7 @@ class _ImportPageState extends State<ImportPage> {
                   for (final barcode in capture.barcodes) {
                     final value = barcode.rawValue;
                     if (value != null && value.trim().isNotEmpty) {
-                      _handleCode(value);
+                      unawaited(_handleCode(value, fromCamera: true));
                       break;
                     }
                   }
@@ -812,8 +1505,8 @@ class _ImportPageState extends State<ImportPage> {
           const Padding(
             padding: EdgeInsets.only(top: 6),
             child: Text(
-              'Camera needs permission. On Chrome it works on '
-              'localhost; if camera is blocked, type the code below.',
+              'Keep the whole barcode in view. Camera stops as soon as '
+              'an item is found or a new-item form opens.',
               style: TextStyle(color: kMuted, fontSize: 12.5),
             ),
           ),
@@ -828,166 +1521,56 @@ class _ImportPageState extends State<ImportPage> {
                   labelText: 'Barcode (type or paste)',
                   prefixIcon: Icon(Icons.barcode_reader, color: kGreen),
                 ),
-                onSubmitted: _handleCode,
+                onSubmitted: (value) => unawaited(_handleCode(value)),
               ),
             ),
             const SizedBox(width: 10),
             FilledButton(
-              onPressed: () => _handleCode(manualCode.text),
+              onPressed: () => unawaited(_handleCode(manualCode.text)),
               child: const Text('Look up'),
             ),
           ],
         ),
         if (product != null) ...<Widget>[
-          const SectionTitle(title: 'Product found'),
+          const SizedBox(height: 14),
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      ProductThumb(product: product, size: 40),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          product.name,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w900,
-                            color: kGreen,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '${product.category} - ${product.unit} - '
-                    '${money(product.price)} - ${internalBarcodeLabel(product.internalBarcode)}'
-                    '${product.barcode != null ? ' - manufacturer ${product.barcode}' : ''}',
-                    style: const TextStyle(color: kMuted),
-                  ),
-                  Text(
-                    'Stock now: Cobblebank '
-                    '${product.stockAt('cobblebank')}, Delahey '
-                    '${product.stockAt('delahey')}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: <Widget>[
-                      const Text(
-                        'Add qty',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      _qtyStepper(),
-                      const Spacer(),
-                      FilledButton.icon(
-                        onPressed: _addScannedStock,
-                        icon: const Icon(Icons.add_box_outlined),
-                        label: Text(
-                          'Add to ${branchById(branchId).name}',
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+            child: ListTile(
+              leading: ProductThumb(product: product, size: 42),
+              title: Text(
+                product.name,
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: Text(
+                'Existing item - ${product.category} - ${product.unit}',
+              ),
+              trailing: FilledButton(
+                onPressed: () =>
+                    _openExistingProductSheet(product, wasScanning: false),
+                child: const Text('Add stock'),
               ),
             ),
           ),
         ],
         if (unknownCode != null) ...<Widget>[
-          const SectionTitle(title: 'New product from barcode'),
+          const SizedBox(height: 14),
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'Barcode: $unknownCode',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w900,
-                      color: kGreen,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: newName,
-                    decoration:
-                        const InputDecoration(labelText: 'Product name'),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: newCategory,
-                    decoration: const InputDecoration(labelText: 'Category'),
-                    items: _categoryItems(newCategory),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => newCategory = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: TextField(
-                          controller: newUnit,
-                          decoration: const InputDecoration(
-                            labelText: 'Unit (200 g, 1 kg)',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: newCost,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration:
-                              const InputDecoration(labelText: 'Cost A\$'),
-                          onChanged: (value) {
-                            final cost = double.tryParse(value.trim()) ?? 0;
-                            if (cost > 0 && newSell.text.trim().isEmpty) {
-                              newSell.text =
-                                  suggestedSellingPrice(cost).toStringAsFixed(2);
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: newSell,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration:
-                              const InputDecoration(labelText: 'Selling A\$'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: <Widget>[
-                      const Text(
-                        'Starting qty',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      _qtyStepper(),
-                      const Spacer(),
-                      FilledButton.icon(
-                        onPressed: _createFromScan,
-                        icon: const Icon(Icons.save_outlined),
-                        label: const Text('Create + add stock'),
-                      ),
-                    ],
-                  ),
-                ],
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFFF3E8C8),
+                child: Icon(Icons.add_box_outlined, color: kGreen),
+              ),
+              title: const Text(
+                'New item',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: Text('Manufacturer barcode $unknownCode'),
+              trailing: FilledButton(
+                onPressed: () => _openNewProductSheet(
+                  unknownCode!,
+                  rawCode: unknownRawCode ?? unknownCode!,
+                  wasScanning: false,
+                ),
+                child: const Text('Create item'),
               ),
             ),
           ),
@@ -1044,10 +1627,8 @@ class _ImportPageState extends State<ImportPage> {
               ],
               selected: <int>{mode},
               onSelectionChanged: (selection) {
-                setState(() {
-                  mode = selection.first;
-                  if (mode == 0) showScanner = false;
-                });
+                setState(() => mode = selection.first);
+                if (mode == 0) unawaited(_stopCamera());
               },
             ),
           ),

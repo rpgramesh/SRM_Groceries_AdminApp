@@ -359,12 +359,52 @@ const List<String> kStockReasons = <String>[
 /// (prefix 20, reserved for internal use) derived from the product id
 /// with a real EAN-13 check digit, printed as "KF <code>". POS and
 /// stock scan accept BOTH codes.
+/// Extract a GS1 GTIN-14 from scanner output such as
+/// `(01)19313820016501`, `0119313820016501...`, or an AIM-prefixed
+/// GS1 element string. Returns null for ordinary retail barcodes.
+String? scannedGtin14Code(String? value) {
+  var code = (value ?? '').trim();
+  if (code.isEmpty) return null;
+  code = code.replaceFirst(RegExp(r'^\][A-Za-z][0-9]'), '');
+  final parenthesised = RegExp(r'\(01\)(\d{14})').firstMatch(code);
+  if (parenthesised != null) return parenthesised.group(1);
+  final compact = code.replaceAll(RegExp(r'[\s-]'), '');
+  final element = RegExp(r'^01(\d{14})(?:\x1d|\(|$)').firstMatch(compact);
+  if (element != null) return element.group(1);
+  if (RegExp(r'^\d{14}$').hasMatch(compact)) return compact;
+  return null;
+}
+
+bool _isValidGtin14(String code) {
+  if (!RegExp(r'^\d{14}$').hasMatch(code)) return false;
+  var sum = 0;
+  for (var i = 0; i < 13; i++) {
+    final digit = int.parse(code[i]);
+    // GTIN weights alternate 3,1 from the digit before the check digit.
+    sum += (12 - i).isEven ? digit * 3 : digit;
+  }
+  return (10 - (sum % 10)) % 10 == int.parse(code[13]);
+}
+
+/// Canonical barcode used for matching and saving.
+///
+/// A valid GS1 carton/case GTIN-14 is converted to the retail EAN-13
+/// for the same item: drop the packaging indicator, keep the next
+/// 12 digits, then calculate the EAN-13 check digit. For example
+/// `(01)19313820016501` becomes `9313820016504`. This lets a carton
+/// scan find/create the same product as scanning one retail pack.
 String normalizeBarcodeCode(String? value) {
   final code = (value ?? '').trim();
   if (code.isEmpty) return '';
-  final digitsOnly = code.replaceAll(RegExp(r'[\s-]'), '');
+  final gtin14 = scannedGtin14Code(code);
+  if (gtin14 != null && _isValidGtin14(gtin14)) {
+    final retailBody = gtin14.substring(1, 13);
+    return '$retailBody${ean13CheckDigit(retailBody)}';
+  }
+  final withoutAim = code.replaceFirst(RegExp(r'^\][A-Za-z][0-9]'), '');
+  final digitsOnly = withoutAim.replaceAll(RegExp(r'[\s-]'), '');
   if (RegExp(r'^\d+$').hasMatch(digitsOnly)) return digitsOnly;
-  return code.toUpperCase();
+  return withoutAim.toUpperCase();
 }
 
 bool barcodeCodesMatch(String? a, String? b) {
