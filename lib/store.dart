@@ -1698,7 +1698,7 @@ class AdminStore extends ChangeNotifier {
     List<StockMovement> newMovements, {
     ShopOrder? order,
   }) async {
-    return _write(() async {
+    await _write(() async {
       final db = FirebaseFirestore.instance;
       final batch = db.batch();
       for (final product in changedProducts) {
