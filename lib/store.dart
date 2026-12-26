@@ -272,7 +272,7 @@ class AdminStore extends ChangeNotifier {
   // so tapping it early can never overwrite an existing doc.
   bool get hasUnpublishedDefaultPromos =>
       kFirebaseConfigured && missingDefaultPromos.isNotEmpty;
-  Future<String?> publishDefaultPromos() async {
+  Future<String?> publishDefaultPromos({bool notifyCustomers = false}) async {
     for (final promo in defaultPromoCodes()) {
       if (promoCodes.any(
           (p) => normalizePromoCode(p.code) == normalizePromoCode(promo.code))) {
@@ -300,7 +300,7 @@ class AdminStore extends ChangeNotifier {
           // error (sample mode / sign-in / permission-denied).
         }
       }
-      final error = await savePromo(promo);
+      final error = await savePromo(promo, notifyCustomers: notifyCustomers);
       if (error != null) return error;
     }
     return null;
@@ -358,7 +358,7 @@ class AdminStore extends ChangeNotifier {
     }
     return error;
   }
-  Future<String?> savePromo(PromoCode promo) async {
+  Future<String?> savePromo(PromoCode promo, {bool notifyCustomers = true}) async {
     final branch = promo.branchId.trim().toLowerCase();
     final clean = PromoCode(
       code: normalizePromoCode(promo.code),
@@ -423,9 +423,54 @@ class AdminStore extends ChangeNotifier {
     promoSaveError = null;
     notifyListeners();
     try {
-      final ref =
-          FirebaseFirestore.instance.collection('promo_codes').doc(clean.code);
-      await ref.set(clean.toMap(), SetOptions(merge: true));
+      final db = FirebaseFirestore.instance;
+      final ref = db.collection('promo_codes').doc(clean.code);
+      final previousDoc =
+          await ref.get(const GetOptions(source: Source.server));
+      final previous = previousDoc.exists && previousDoc.data() != null
+          ? PromoCode.fromMap(previousDoc.id, previousDoc.data()!)
+          : null;
+      final shouldNotify = notifyCustomers &&
+          clean.isActive &&
+          (previous == null || !previous.isActive);
+      AppNotification? promoNotification;
+      if (shouldNotify) {
+        final branchLabel = clean.branchId == 'both'
+            ? 'Cobblebank and Delahey'
+            : branchById(clean.branchId).name;
+        final expiry = clean.expiresAt.toLocal();
+        final expiryLabel =
+            '${expiry.day}/${expiry.month}/${expiry.year}';
+        promoNotification = AppNotification(
+          id: 'promo-${clean.code.toLowerCase()}-'
+              '${DateTime.now().millisecondsSinceEpoch}',
+          title: 'New promotion: ${clean.code}',
+          body: '${clean.title} - ${clean.label}. '
+              'Minimum spend ${money(clean.minimumSpend)} at '
+              '$branchLabel. Expires $expiryLabel. '
+              'Tap to apply in Cart or shop first.',
+          branchId: clean.branchId,
+          type: 'promo',
+          promoCode: clean.code,
+          minimumSpend: clean.minimumSpend,
+          expiresAt: clean.expiresAt,
+        );
+      }
+      final batch = db.batch();
+      batch.set(ref, clean.toMap(), SetOptions(merge: true));
+      if (promoNotification != null) {
+        batch.set(
+          db.collection('notifications').doc(promoNotification.id),
+          promoNotification.toMap(),
+        );
+      }
+      await batch.commit();
+      if (promoNotification != null) {
+        notifications = <AppNotification>[
+          promoNotification,
+          ...notifications.where((item) => item.id != promoNotification!.id),
+        ];
+      }
       // Read back from the server, not the local cache, so a queued
       // or rejected write can never look saved.
       final doc = await ref.get(const GetOptions(source: Source.server));
