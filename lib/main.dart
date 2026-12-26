@@ -71,7 +71,7 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   final AdminStore store = AdminStore();
   int tab = 0;
-  String orderFilter = 'All';
+  String orderFilter = 'active';
   String orderSearch = '';
   final TextEditingController orderSearchController = TextEditingController();
   String? selectedOrderId;
@@ -1474,7 +1474,7 @@ class _AdminShellState extends State<AdminShell> {
 
   Widget _ordersPage() {
     const filters = <String>[
-      'All',
+      'active',
       'new',
       'packing',
       'ready',
@@ -1488,9 +1488,16 @@ class _AdminShellState extends State<AdminShell> {
               _orderMatchesSearch(order),
         )
         .toList();
+    bool isActiveOrder(ShopOrder order) =>
+        order.status == 'new' ||
+        order.status == 'packing' ||
+        order.status == 'ready';
     final visible = branchOrders
         .where(
-          (order) => orderFilter == 'All' || order.status == orderFilter,
+          (order) =>
+              orderFilter == 'active'
+                  ? isActiveOrder(order)
+                  : order.status == orderFilter,
         )
         .toList();
     ShopOrder? selected;
@@ -1557,7 +1564,7 @@ class _AdminShellState extends State<AdminShell> {
                         ),
                       ),
                       Text(
-                        'Pick incoming orders by aisle/rack and confirm pickups across branches.',
+                        'Active shows New, Packing and Ready only. Completed and Cancelled stay in their tabs.',
                         style: TextStyle(color: kMuted, fontSize: 12.5),
                       ),
                     ],
@@ -1576,14 +1583,14 @@ class _AdminShellState extends State<AdminShell> {
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (context, index) {
                   final filter = filters[index];
-                  final count = filter == 'All'
-                      ? branchOrders.length
+                  final count = filter == 'active'
+                      ? branchOrders.where(isActiveOrder).length
                       : branchOrders
                           .where((order) => order.status == filter)
                           .length;
                   return ChoiceChip(
                     label: Text(
-                      '${filter == 'All' ? 'All' : _orderStatusLabel(filter)}  $count',
+                      '${filter == 'active' ? 'Active' : _orderStatusLabel(filter)}  $count',
                     ),
                     selected: orderFilter == filter,
                     onSelected: (_) => setState(() {
