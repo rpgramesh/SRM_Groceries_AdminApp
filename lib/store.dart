@@ -1306,6 +1306,14 @@ class AdminStore extends ChangeNotifier {
   final List<StreamSubscription<dynamic>> _subs =
       <StreamSubscription<dynamic>>[];
 
+  /// Staff-only Firestore listeners. These must not start in the
+  /// constructor: on a fresh Windows login they would be created
+  /// before Firebase Auth has a user, receive permission-denied,
+  /// and never restart after the manager signs in.
+  final List<StreamSubscription<dynamic>> _staffSubs =
+      <StreamSubscription<dynamic>>[];
+  String? _staffListenersUid;
+
   bool get firebaseReady => kFirebaseConfigured;
 
   User? get user {
@@ -1427,6 +1435,7 @@ class AdminStore extends ChangeNotifier {
         FirebaseAuth.instance.authStateChanges().listen(
           (authUser) async {
             if (authUser == null) {
+              _stopStaffFirestore();
               _authUid = null;
               if (!enteredSampleMode) _clearStaffFields();
               authRestoring = false;
@@ -1678,6 +1687,7 @@ class AdminStore extends ChangeNotifier {
     final inactive = activeRaw == false ||
         activeRaw?.toString().toLowerCase() == 'false';
     if (role != 'manager' && role != 'staff' || inactive) {
+      _stopStaffFirestore();
       _clearStaffFields();
       _authUid = null;
       await _clearStaffCache();
@@ -1703,6 +1713,7 @@ class AdminStore extends ChangeNotifier {
     authProviderLabel = provider;
     _authUid = uid;
     authRestoring = false;
+    _startStaffFirestore(uid);
     await _cacheStaffProfile(uid);
     notifyListeners();
     // Promo stream may have loaded before sign-in finished.
@@ -1809,6 +1820,7 @@ class AdminStore extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    _stopStaffFirestore();
     enteredSampleMode = false;
     authRestoring = false;
     _authUid = null;
@@ -3637,19 +3649,6 @@ class AdminStore extends ChangeNotifier {
         }),
       );
       _subs.add(
-        db.collection('orders').snapshots().listen((snapshot) {
-          orders = snapshot.docs
-              .map((doc) => ShopOrder.fromMap(doc.id, doc.data()))
-              .toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          ordersFromFirestore = true;
-          notifyListeners();
-        }, onError: (Object error) {
-          lastError = 'Orders load failed: $error';
-          notifyListeners();
-        }),
-      );
-      _subs.add(
         db.collection('offers').snapshots().listen((snapshot) {
           offers = snapshot.docs
               .map((doc) => Offer.fromMap(doc.id, doc.data()))
@@ -3688,7 +3687,51 @@ class AdminStore extends ChangeNotifier {
           onError: (Object _) {},
         ),
       );
-      _subs.add(
+    } catch (error) {
+      catalogLoading = false;
+      catalogError = 'Firebase start failed: $error';
+      lastError = catalogError;
+    }
+  }
+
+  void _stopStaffFirestore() {
+    for (final sub in _staffSubs) {
+      sub.cancel();
+    }
+    _staffSubs.clear();
+    _staffListenersUid = null;
+  }
+
+  /// Start orders/POS/loyalty/operations listeners only after the
+  /// signed-in account has passed the staff/{uid} role check.
+  /// Restarting them here fixes fresh-login permission-denied on
+  /// Windows, where pre-login listeners do not recover by
+  /// themselves after authentication succeeds.
+  void _startStaffFirestore(String uid) {
+    if (!kFirebaseConfigured || _disposed) return;
+    if (_staffListenersUid == uid && _staffSubs.isNotEmpty) return;
+    _stopStaffFirestore();
+    _staffListenersUid = uid;
+    operationsError = null;
+    try {
+      final db = FirebaseFirestore.instance;
+      _staffSubs.add(
+        db.collection('orders').snapshots().listen((snapshot) {
+          orders = snapshot.docs
+              .map((doc) => ShopOrder.fromMap(doc.id, doc.data()))
+              .toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          ordersFromFirestore = true;
+          if (lastError?.startsWith('Orders load failed:') ?? false) {
+            lastError = null;
+          }
+          notifyListeners();
+        }, onError: (Object error) {
+          lastError = 'Orders load failed: $error';
+          notifyListeners();
+        }),
+      );
+      _staffSubs.add(
         db.collection('loyalty_accounts').snapshots().listen(
           (snapshot) {
             loyaltyAccounts = snapshot.docs
@@ -3700,7 +3743,7 @@ class AdminStore extends ChangeNotifier {
           onError: (Object _) {},
         ),
       );
-      _subs.add(
+      _staffSubs.add(
         db
             .collection('loyalty_transactions')
             .orderBy('createdAt', descending: true)
@@ -3717,7 +3760,7 @@ class AdminStore extends ChangeNotifier {
           onError: (Object _) {},
         ),
       );
-      _subs.add(
+      _staffSubs.add(
         db
             .collection('pos_sales')
             .orderBy('createdAt', descending: true)
@@ -3730,12 +3773,12 @@ class AdminStore extends ChangeNotifier {
           notifyListeners();
         }, onError: (Object _) {}),
       );
-      _subs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Gift cards could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _subs.add(db.collection('promo_codes').snapshots().listen((snap){promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList()..sort((x,y)=>x.code.compareTo(y.code));promoCodesFromFirestore=true;promoLoadError=null;notifyListeners();maybeAutoRepairDefaultPromos();},onError:(Object error){promoCodes=<PromoCode>[];promoLoadError='$error';lastError='Promo codes could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _subs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Notifications could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _subs.add(db.collection('customer_notifications').snapshots().listen((snap){customerNotifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Customer notifications could not load. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _subs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Reviews could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _subs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Referrals could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Gift cards could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('promo_codes').snapshots().listen((snap){promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList()..sort((x,y)=>x.code.compareTo(y.code));promoCodesFromFirestore=true;promoLoadError=null;notifyListeners();maybeAutoRepairDefaultPromos();},onError:(Object error){promoCodes=<PromoCode>[];promoLoadError='$error';lastError='Promo codes could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Notifications could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('customer_notifications').snapshots().listen((snap){customerNotifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Customer notifications could not load. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Reviews could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Referrals could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       // Operations (v27). Errors are surfaced once on the Operations
       // page (operationsError), not as a global banner, because the
       // updated rules for these collections may not be published yet.
@@ -3748,28 +3791,28 @@ class AdminStore extends ChangeNotifier {
         notifyListeners();
       }
 
-      _subs.add(db.collection('suppliers').snapshots().listen((snap) {
+      _staffSubs.add(db.collection('suppliers').snapshots().listen((snap) {
         suppliers = snap.docs
             .map((d) => Supplier.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         notifyListeners();
       }, onError: (Object e) => opsError('suppliers', e)));
-      _subs.add(db.collection('purchase_orders').snapshots().listen((snap) {
+      _staffSubs.add(db.collection('purchase_orders').snapshots().listen((snap) {
         purchaseOrders = snap.docs
             .map((d) => PurchaseOrder.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         notifyListeners();
       }, onError: (Object e) => opsError('purchase_orders', e)));
-      _subs.add(db.collection('stock_batches').snapshots().listen((snap) {
+      _staffSubs.add(db.collection('stock_batches').snapshots().listen((snap) {
         stockBatches = snap.docs
             .map((d) => StockBatch.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
         notifyListeners();
       }, onError: (Object e) => opsError('stock_batches', e)));
-      _subs.add(db
+      _staffSubs.add(db
           .collection('price_history')
           .orderBy('createdAt', descending: true)
           .limit(300)
@@ -3780,7 +3823,7 @@ class AdminStore extends ChangeNotifier {
             .toList();
         notifyListeners();
       }, onError: (Object e) => opsError('price_history', e)));
-      _subs.add(db
+      _staffSubs.add(db
           .collection('audit_log')
           .orderBy('createdAt', descending: true)
           .limit(300)
@@ -3790,7 +3833,7 @@ class AdminStore extends ChangeNotifier {
             snap.docs.map((d) => AuditEntry.fromMap(d.id, d.data())).toList();
         notifyListeners();
       }, onError: (Object e) => opsError('audit_log', e)));
-      _subs.add(db.collection('back_in_stock_requests').snapshots().listen(
+      _staffSubs.add(db.collection('back_in_stock_requests').snapshots().listen(
           (snap) {
         backInStockRequests = snap.docs
             .map((d) => BackInStockRequest.fromMap(d.id, d.data()))
@@ -3798,14 +3841,14 @@ class AdminStore extends ChangeNotifier {
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         notifyListeners();
       }, onError: (Object e) => opsError('back_in_stock_requests', e)));
-      _subs.add(db.collection('staff').snapshots().listen((snap) {
+      _staffSubs.add(db.collection('staff').snapshots().listen((snap) {
         staffMembers = snap.docs
             .map((d) => StaffMemberView.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.role.compareTo(b.role));
         notifyListeners();
       }, onError: (Object _) {}));
-      _subs.add(
+      _staffSubs.add(
         db
             .collection('stock_movements')
             .orderBy('createdAt', descending: true)
@@ -3819,15 +3862,15 @@ class AdminStore extends ChangeNotifier {
         }, onError: (Object _) {}),
       );
     } catch (error) {
-      catalogLoading = false;
-      catalogError = 'Firebase start failed: $error';
-      lastError = catalogError;
+      lastError = 'Staff data could not start loading: $error';
+      notifyListeners();
     }
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _stopStaffFirestore();
     for (final sub in _subs) {
       sub.cancel();
     }

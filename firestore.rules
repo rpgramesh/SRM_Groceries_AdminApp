@@ -16,8 +16,11 @@ rules_version = '2';
 //   (customerId == auth.uid). Guest pickup orders (customerId == "guest")
 //   may be created in the first release but cannot be read back by guests;
 //   staff read and update all orders for packing.
-// - staff/{uid}: role "manager" or "staff". Only staff write catalog,
-//   offers and settings, and update order status.
+// - staff/{uid}: role "manager" or "staff" and active. Preferred
+//   active value is boolean true; legacy string "true" is also
+//   accepted. Boolean false / string "false" denies staff access.
+//   Only staff write catalog, offers and settings, and update
+//   order status.
 // - stock_movements: staff-only stock history. Staff read and create;
 //   nobody updates or deletes, and customers have no access at all.
 // - loyalty_settings/main: public read (earn/redeem rules), staff write.
@@ -54,16 +57,32 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function staffData() {
+      return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data;
+    }
+
+    function staffIsActive(data) {
+      // Boolean true is preferred. Accept legacy string "true"
+      // (the first Google manager document used that form), and
+      // documents created before active existed. Explicit false
+      // in either form denies access.
+      return !('active' in data)
+        || data.active == true
+        || data.active == 'true';
+    }
+
     function isStaff() {
       return signedIn()
         && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['manager', 'staff'];
+        && staffIsActive(staffData())
+        && staffData().role in ['manager', 'staff'];
     }
 
     function isManager() {
       return signedIn()
         && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'manager';
+        && staffIsActive(staffData())
+        && staffData().role == 'manager';
     }
 
     match /categories/{categoryId} {
