@@ -98,9 +98,10 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
                               ? 'Windows POS real-data mode. Sign in '
                                   'with your staff email and password. '
                                   'Your account must have a staff role '
-                                  '(manager or staff) in Firestore.'
+                                  '(Super Admin, Manager or Staff) in Firestore. '
+                                  'PIN unlock is available after Manager signs in.'
                               : 'Staff sign-in required. Your account must '
-                                  'have a staff role (manager or staff) in '
+                                  'have a staff role (Super Admin, Manager or Staff) in '
                                   'Firestore. Customer accounts cannot '
                                   'enter Admin.'
                           : 'Sample mode: Firebase setup is pending, '
@@ -172,6 +173,17 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
                                 )),
                         child: const Text('Sign in with email'),
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => setState(() => _message =
+                          'PIN login: Manager/Super Admin signs in first '
+                          'on this terminal, then tap Lock / switch staff '
+                          'PIN. Staff select their name and enter PIN. '
+                          'Standalone PIN login needs a trusted server, '
+                          'so PIN hashes are never public.'),
+                      icon: const Icon(Icons.pin_outlined),
+                      label: const Text('Staff PIN unlock'),
                     ),
                     if (!kFirebaseConfigured) ...<Widget>[
                       const Divider(height: 28),

@@ -75,14 +75,21 @@ service cloud.firestore {
       return signedIn()
         && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
         && staffIsActive(staffData())
-        && staffData().role in ['manager', 'staff'];
+        && staffData().role in ['super_admin', 'manager', 'staff'];
     }
 
     function isManager() {
       return signedIn()
         && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
         && staffIsActive(staffData())
-        && staffData().role == 'manager';
+        && staffData().role in ['super_admin', 'manager'];
+    }
+
+    function isSuperAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && staffIsActive(staffData())
+        && staffData().role == 'super_admin';
     }
 
     match /categories/{categoryId} {
@@ -275,8 +282,33 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /staff/{uid} {
+      // Staff profiles contain no PIN or password material.
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
-      allow create, update, delete: if isManager();
+      // Super Admin manages everyone. Manager manages Staff-role
+      // profiles only and cannot escalate anyone (including self)
+      // to Manager/Super Admin. One-time first Super Admin claim:
+      // a Manager may change only their own role to super_admin;
+      // the app allows this only when no Super Admin exists and
+      // writes an audit_log entry.
+      allow create: if isSuperAdmin()
+        || (isManager() && request.resource.data.role == 'staff');
+      allow update: if isSuperAdmin()
+        || (isManager()
+          && resource.data.role == 'staff'
+          && request.resource.data.role == 'staff')
+        || (isManager()
+          && request.auth.uid == uid
+          && resource.data.role == 'manager'
+          && request.resource.data.role == 'super_admin');
+      allow delete: if isSuperAdmin();
+    }
+
+    match /staff_pin_credentials/{uid} {
+      // Salted iterated PIN hashes only. Never public, never readable
+      // by Staff role. Manager/Super Admin session verifies PIN
+      // unlock on the terminal; standalone PIN login needs a trusted
+      // server to verify and mint a Firebase custom token.
+      allow read, create, update, delete: if isManager();
     }
   }
 }

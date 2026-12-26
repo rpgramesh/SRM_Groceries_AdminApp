@@ -430,6 +430,7 @@ class StaffMemberView {
     required this.role,
     required this.branchIds,
     required this.active,
+    this.pinSet = false,
   });
 
   final String id;
@@ -440,6 +441,16 @@ class StaffMemberView {
   final String role;
   final List<String> branchIds;
   final bool active;
+
+  /// Whether a PIN exists. The salted hash itself lives only in
+  /// staff_pin_credentials, readable by manager/super_admin.
+  final bool pinSet;
+
+  String get roleLabel => switch (role) {
+        'super_admin' => 'Super Admin',
+        'manager' => 'Manager',
+        _ => 'Staff',
+      };
 
   String get branchLabel =>
       branchIds.isEmpty ? 'Both branches' : branchNamesLabel(branchIds);
@@ -457,7 +468,9 @@ class StaffMemberView {
               .where(kAllBranchIds.contains)
               .toList()
           : <String>[],
-      active: map['active'] != false,
+      active: map['active'] != false &&
+          map['active']?.toString().toLowerCase() != 'false',
+      pinSet: map['pinSet'] == true,
     );
   }
 }

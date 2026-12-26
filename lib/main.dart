@@ -21,6 +21,7 @@ import 'payments_page.dart';
 import 'product_thumb.dart';
 import 'pos_page.dart';
 import 'sign_in_page.dart';
+import 'staff_management_page.dart';
 import 'store.dart';
 
 Future<void> main() async {
@@ -198,6 +199,7 @@ class _AdminShellState extends State<AdminShell> {
           );
         }
         if (!store.hasAccess) return AdminSignInPage(store: store);
+        if (store.operatorLocked) return _operatorLockPage();
         final pages = <Widget>[
           _dashboardPage(),
           _ordersPage(),
@@ -253,7 +255,7 @@ class _AdminShellState extends State<AdminShell> {
                   onTap: () => _selectTab(8),
                   child: Tooltip(
                     message:
-                        '${store.accountName} - ${store.staffRole ?? 'staff'}',
+                        '${store.accountName} - ${store.effectiveRoleLabel}',
                     child: AccountAvatar(
                       photoUrl: store.user?.photoURL,
                       initial: store.accountName.isEmpty
@@ -265,6 +267,14 @@ class _AdminShellState extends State<AdminShell> {
                     ),
                   ),
                 ),
+              ),
+              IconButton(
+                tooltip: 'Lock / switch staff PIN',
+                onPressed: () {
+                  final error = store.lockOperator();
+                  if (error != null) _adminSnack(error);
+                },
+                icon: const Icon(Icons.lock_outline),
               ),
               IconButton(
                 tooltip: 'Sign out',
@@ -298,6 +308,113 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
+
+
+  Widget _operatorLockPage() {
+    final members = store.staffMembers
+        .where((member) => member.active && member.pinSet)
+        .toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    const Center(child: KisaanLogo()),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Staff PIN unlock',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        color: kGreen,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Manager/Super Admin session is signed in on this '
+                      'terminal. Select your name and enter your PIN.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: kMuted),
+                    ),
+                    const SizedBox(height: 16),
+                    if (members.isEmpty)
+                      const Text(
+                        'No active staff PIN is set. Sign out and sign in '
+                        'with Manager email/password, then set PINs in '
+                        'Settings > Staff accounts.',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      )
+                    else
+                      for (final member in members)
+                        Card(
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: const Color(0xFFF3E8C8),
+                              child: Text(
+                                (member.name.isNotEmpty
+                                        ? member.name
+                                        : member.email)[0]
+                                    .toUpperCase(),
+                                style: const TextStyle(
+                                    color: kGreen,
+                                    fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                            title: Text(member.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w900)),
+                            subtitle: Text(
+                                '${member.roleLabel} - ${member.branchLabel}'),
+                            trailing: const Icon(Icons.lock_outline),
+                            onTap: () async {
+                              final pin = await showPinKeypadDialog(
+                                context,
+                                title: 'Enter PIN',
+                                subtitle:
+                                    'Enter ${member.name} 4 to 6 digit PIN.',
+                              );
+                              if (pin == null || !mounted) return;
+                              final error =
+                                  await store.unlockOperator(member, pin);
+                              if (!mounted) return;
+                              if (error != null) {
+                                _adminSnack(error);
+                              } else {
+                                if (member.branchIds.length == 1) {
+                                  setState(() =>
+                                      branchFilter = member.branchIds.first);
+                                }
+                                _adminSnack(
+                                    'Welcome ${member.name} - ${member.roleLabel}');
+                              }
+                            },
+                          ),
+                        ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: store.signOut,
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Sign out Manager session'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _adminBottomNav() {
     final stockBadge =
@@ -4845,7 +4962,7 @@ class _AdminShellState extends State<AdminShell> {
     final maskedUid = uid.length > 10
         ? '${uid.substring(0, 6)}...${uid.substring(uid.length - 4)}'
         : uid;
-    final role = store.staffRole ?? 'staff';
+    final role = store.effectiveRoleLabel;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -4883,7 +5000,7 @@ class _AdminShellState extends State<AdminShell> {
                 ),
                 Chip(
                   avatar: const Icon(Icons.verified_user, size: 17),
-                  label: Text(role[0].toUpperCase() + role.substring(1)),
+                  label: Text(role),
                 ),
               ],
             ),
@@ -5067,6 +5184,30 @@ class _AdminShellState extends State<AdminShell> {
                   child: const Text('Save announcement'),
                 ),
               ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const AdminColorIcon(
+              emoji: '👥',
+              colors: <Color>[Color(0xFF93C5FD), Color(0xFF2563EB)],
+              compact: true,
+            ),
+            title: const Text(
+              'Staff accounts',
+              style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
+            ),
+            subtitle: const Text(
+              'Super Admin/Manager create staff email accounts, role, '
+              'branch, active status and 4-6 digit PIN unlock.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => StaffManagementPage(store: store),
+              ),
             ),
           ),
         ),

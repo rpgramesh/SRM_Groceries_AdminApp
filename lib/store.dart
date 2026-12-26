@@ -6,8 +6,10 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -317,7 +319,7 @@ class AdminStore extends ChangeNotifier {
         !kFirebaseConfigured ||
         enteredSampleMode ||
         user == null ||
-        staffRole != 'manager' ||
+        !authenticatedIsManager ||
         !promoCodesFromFirestore ||
         missingDefaultPromos.isEmpty) {
       return;
@@ -535,7 +537,7 @@ class AdminStore extends ChangeNotifier {
   String? operationsError;
 
   String get _actor {
-    final email = staffEmail?.trim();
+    final email = activeOperator?.email.trim() ?? staffEmail?.trim();
     if (email != null && email.isNotEmpty && email != 'Sample mode') {
       return email;
     }
@@ -1158,7 +1160,22 @@ class AdminStore extends ChangeNotifier {
   List<String> staffBranchIds = <String>[];
   bool? staffActive;
 
+  /// Manager-session PIN operator. Firebase Auth remains the
+  /// manager/super_admin account; PIN unlock only switches the
+  /// terminal operator identity. Standalone PIN login would need
+  /// a trusted server to verify PIN and mint a Firebase token.
+  StaffMemberView? activeOperator;
+  bool operatorLocked = false;
+  final Map<String, int> _pinFailedAttempts = <String, int>{};
+  final Map<String, DateTime> _pinLockedUntil = <String, DateTime>{};
+  final Map<String, Map<String, dynamic>> _samplePinCredentials =
+      <String, Map<String, dynamic>>{};
+
   String get accountName {
+    final operatorName = activeOperator?.name.trim();
+    if (operatorName != null && operatorName.isNotEmpty) {
+      return operatorName;
+    }
     final name = staffName?.trim();
     if (name != null && name.isNotEmpty) return name;
     final displayName = user?.displayName?.trim();
@@ -1167,7 +1184,18 @@ class AdminStore extends ChangeNotifier {
   }
 
   String get accountEmail =>
-      staffEmail ?? user?.email ?? (enteredSampleMode ? 'Sample mode' : '');
+      activeOperator?.email ??
+      staffEmail ??
+      user?.email ??
+      (enteredSampleMode ? 'Sample mode' : '');
+
+  String get effectiveRole => activeOperator?.role ?? staffRole ?? 'staff';
+
+  String get effectiveRoleLabel => switch (effectiveRole) {
+        'super_admin' => 'Super Admin',
+        'manager' => 'Manager',
+        _ => 'Staff',
+      };
 
   String get accountProvider {
     final providers = user?.providerData
@@ -1190,8 +1218,9 @@ class AdminStore extends ChangeNotifier {
   }
 
   String get accountBranchAccess {
-    if (staffBranchIds.isEmpty) return 'Cobblebank + Delahey';
-    return staffBranchIds
+    final branchIds = activeOperator?.branchIds ?? staffBranchIds;
+    if (branchIds.isEmpty) return 'Cobblebank + Delahey';
+    return branchIds
         .map((id) => branchById(id).name)
         .toSet()
         .join(' + ');
@@ -1433,7 +1462,7 @@ class AdminStore extends ChangeNotifier {
       final cache = Map<String, dynamic>.from(decoded);
       final role = cache['role']?.toString();
       if (cache['uid']?.toString() != uid ||
-          (role != 'manager' && role != 'staff')) {
+          (!<String>['super_admin', 'manager', 'staff'].contains(role))) {
         return false;
       }
       staffRole = role;
@@ -1557,7 +1586,22 @@ class AdminStore extends ChangeNotifier {
             .fold(0.0, (sum, sale) => sum + sale.total);
   }
 
-  bool get isManager => staffRole == 'manager';
+  bool get authenticatedIsManager =>
+      staffRole == 'manager' || staffRole == 'super_admin';
+  bool get isSuperAdmin =>
+      staffRole == 'super_admin' &&
+      (activeOperator == null || activeOperator!.role == 'super_admin');
+  bool get isManager =>
+      authenticatedIsManager &&
+      (activeOperator == null ||
+          activeOperator!.role == 'manager' ||
+          activeOperator!.role == 'super_admin');
+  bool get canManageStaff => isManager;
+  bool get hasSuperAdmin =>
+      staffMembers.any((member) => member.role == 'super_admin' && member.active);
+  bool get canLockOperator =>
+      authenticatedIsManager &&
+      staffMembers.any((member) => member.active && member.pinSet);
 
   /// Sample-mode manager PIN for void/refund checking only. In
   /// Firebase mode void/refund requires the manager role instead;
@@ -1731,7 +1775,7 @@ class AdminStore extends ChangeNotifier {
     final activeRaw = data?['active'];
     final inactive = activeRaw == false ||
         activeRaw?.toString().toLowerCase() == 'false';
-    if (role != 'manager' && role != 'staff' || inactive) {
+    if (!<String>['super_admin', 'manager', 'staff'].contains(role) || inactive) {
       _stopStaffFirestore();
       _clearStaffFields();
       _authUid = null;
@@ -1864,11 +1908,398 @@ class AdminStore extends ChangeNotifier {
     }
   }
 
+
+  // ---- Staff accounts + manager-session PIN unlock ----
+
+  bool _validStaffPin(String pin) =>
+      RegExp(r'^\d{4,6}$').hasMatch(pin.trim());
+
+  Map<String, dynamic> _pinCredential(String uid, String pin) {
+    final random = Random.secure();
+    final salt = List<int>.generate(16, (_) => random.nextInt(256));
+    const iterations = 20000;
+    var digest = sha256.convert(<int>[
+      ...salt,
+      ...utf8.encode('$uid:${pin.trim()}'),
+    ]).bytes;
+    for (var i = 1; i < iterations; i++) {
+      digest = sha256.convert(<int>[...digest, ...salt]).bytes;
+    }
+    return <String, dynamic>{
+      'algorithm': 'sha256-iterated',
+      'iterations': iterations,
+      'salt': base64Encode(salt),
+      'hash': base64Encode(digest),
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      'updatedBy': user?.uid ?? 'sample-manager',
+    };
+  }
+
+  bool _pinMatches(String uid, String pin, Map<String, dynamic> credential) {
+    try {
+      final salt = base64Decode(credential['salt']?.toString() ?? '');
+      final expected = base64Decode(credential['hash']?.toString() ?? '');
+      final iterations =
+          (credential['iterations'] as num?)?.toInt() ?? 20000;
+      var digest = sha256.convert(<int>[
+        ...salt,
+        ...utf8.encode('$uid:${pin.trim()}'),
+      ]).bytes;
+      for (var i = 1; i < iterations; i++) {
+        digest = sha256.convert(<int>[...digest, ...salt]).bytes;
+      }
+      if (digest.length != expected.length) return false;
+      var difference = 0;
+      for (var i = 0; i < digest.length; i++) {
+        difference |= digest[i] ^ expected[i];
+      }
+      return difference == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  String? _staffManagementGuard(String role) {
+    if (!canManageStaff) {
+      return 'Only Super Admin or Manager can manage staff accounts.';
+    }
+    if (!<String>['super_admin', 'manager', 'staff'].contains(role)) {
+      return 'Choose Super Admin, Manager or Staff role.';
+    }
+    if (role != 'staff' && !isSuperAdmin) {
+      return 'Only Super Admin can create or edit Manager/Super Admin accounts.';
+    }
+    return null;
+  }
+
+  Future<String?> createStaffAccount({
+    required String name,
+    required String email,
+    required String temporaryPassword,
+    required String role,
+    required List<String> branchIds,
+    required bool active,
+    String pin = '',
+    String existingUid = '',
+  }) async {
+    final guard = _staffManagementGuard(role);
+    if (guard != null) return guard;
+    final cleanName = name.trim();
+    final cleanEmail = email.trim().toLowerCase();
+    if (cleanName.isEmpty) return 'Enter staff name.';
+    if (!cleanEmail.contains('@')) return 'Enter a valid staff email.';
+    if (pin.isNotEmpty && !_validStaffPin(pin)) {
+      return 'PIN must be 4 to 6 digits.';
+    }
+    if (enteredSampleMode || !kFirebaseConfigured) {
+      final uid = existingUid.trim().isEmpty
+          ? 'sample-staff-${DateTime.now().millisecondsSinceEpoch}'
+          : existingUid.trim();
+      final member = StaffMemberView(
+        id: uid,
+        name: cleanName,
+        email: cleanEmail,
+        role: role,
+        branchIds: branchIds,
+        active: active,
+        pinSet: pin.isNotEmpty,
+      );
+      staffMembers = <StaffMemberView>[
+        member,
+        ...staffMembers.where((item) => item.id != uid),
+      ];
+      if (pin.isNotEmpty) {
+        _samplePinCredentials[uid] = _pinCredential(uid, pin);
+      }
+      notifyListeners();
+      return null;
+    }
+    var uid = existingUid.trim();
+    FirebaseApp? secondaryApp;
+    try {
+      if (uid.isEmpty) {
+        if (temporaryPassword.length < 6) {
+          return 'Temporary password must be at least 6 characters.';
+        }
+        secondaryApp = await Firebase.initializeApp(
+          name: 'staff-account-creator-'
+              '${DateTime.now().millisecondsSinceEpoch}',
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+        final credential =
+            await FirebaseAuth.instanceFor(app: secondaryApp)
+                .createUserWithEmailAndPassword(
+          email: cleanEmail,
+          password: temporaryPassword,
+        );
+        uid = credential.user?.uid ?? '';
+        await FirebaseAuth.instanceFor(app: secondaryApp).signOut();
+        if (uid.isEmpty) return 'Firebase did not return a staff UID.';
+      }
+      return saveStaffProfile(
+        uid: uid,
+        name: cleanName,
+        email: cleanEmail,
+        role: role,
+        branchIds: branchIds,
+        active: active,
+        pin: pin,
+        isNew: true,
+      );
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'email-already-in-use') {
+        return 'Email already exists in Firebase Auth. Enter the existing '
+            'UID from Firebase Console > Authentication > Users, or use '
+            'password reset for that account.';
+      }
+      return 'Staff account could not be created: ${error.message ?? error.code}';
+    } catch (error) {
+      return 'Staff account could not be created: $error';
+    } finally {
+      try {
+        await secondaryApp?.delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<String?> saveStaffProfile({
+    required String uid,
+    required String name,
+    required String email,
+    required String role,
+    required List<String> branchIds,
+    required bool active,
+    String pin = '',
+    bool isNew = false,
+  }) async {
+    final guard = _staffManagementGuard(role);
+    if (guard != null) return guard;
+    if (uid.trim().isEmpty || name.trim().isEmpty || !email.contains('@')) {
+      return 'Enter staff name and valid email.';
+    }
+    if (pin.isNotEmpty && !_validStaffPin(pin)) {
+      return 'PIN must be 4 to 6 digits.';
+    }
+    StaffMemberView? existing;
+    for (final member in staffMembers) {
+      if (member.id == uid) existing = member;
+    }
+    if (existing != null &&
+        existing.role != 'staff' &&
+        role != existing.role &&
+        !isSuperAdmin) {
+      return 'Only Super Admin can change Manager/Super Admin roles.';
+    }
+    final member = StaffMemberView(
+      id: uid,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      role: role,
+      branchIds: branchIds.where(kAllBranchIds.contains).toList(),
+      active: active,
+      pinSet: pin.isNotEmpty || (existing?.pinSet ?? false),
+    );
+    if (enteredSampleMode || !kFirebaseConfigured) {
+      staffMembers = <StaffMemberView>[
+        member,
+        ...staffMembers.where((item) => item.id != uid),
+      ];
+      if (pin.isNotEmpty) {
+        _samplePinCredentials[uid] = _pinCredential(uid, pin);
+      }
+      notifyListeners();
+      return null;
+    }
+    try {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      batch.set(
+        db.collection('staff').doc(uid),
+        <String, dynamic>{
+          'name': member.name,
+          'email': member.email,
+          'role': member.role,
+          'branchIds': member.branchIds,
+          'active': member.active,
+          'pinSet': member.pinSet,
+          'updatedAt': DateTime.now().toUtc().toIso8601String(),
+          'updatedBy': user?.uid ?? '',
+          if (isNew) 'createdAt': DateTime.now().toUtc().toIso8601String(),
+          if (isNew) 'createdBy': user?.uid ?? '',
+        },
+        SetOptions(merge: true),
+      );
+      if (pin.isNotEmpty) {
+        batch.set(
+          db.collection('staff_pin_credentials').doc(uid),
+          _pinCredential(uid, pin),
+        );
+      }
+      final audit = _auditEntry(
+        isNew ? 'staff_created' : 'staff_updated',
+        '${member.name} (${member.email}) role ${member.role}, '
+            'branches ${member.branchLabel}, active ${member.active}'
+            '${pin.isEmpty ? '' : ', PIN reset'}',
+        member.branchIds.length == 1 ? member.branchIds.first : 'all',
+      );
+      batch.set(db.collection('audit_log').doc(audit.id), audit.toMap());
+      await batch.commit();
+      staffMembers = <StaffMemberView>[
+        member,
+        ...staffMembers.where((item) => item.id != uid),
+      ]..sort((a, b) => a.name.compareTo(b.name));
+      notifyListeners();
+      return null;
+    } catch (error) {
+      return 'Staff profile NOT saved. Publish the latest firestore.rules '
+          'in groceriesapps, then retry. $error';
+    }
+  }
+
+  Future<String?> setStaffPin(StaffMemberView member, String pin) =>
+      saveStaffProfile(
+        uid: member.id,
+        name: member.name,
+        email: member.email,
+        role: member.role,
+        branchIds: member.branchIds,
+        active: member.active,
+        pin: pin,
+      );
+
+  Future<String?> sendStaffPasswordReset(String email) async {
+    if (!canManageStaff) return 'Only Super Admin or Manager can do this.';
+    if (!kFirebaseConfigured || enteredSampleMode) {
+      return 'Password reset email needs Firebase mode.';
+    }
+    try {
+      await FirebaseAuth.instance
+          .sendPasswordResetEmail(email: email.trim().toLowerCase());
+      return null;
+    } catch (error) {
+      return 'Password reset email failed: $error';
+    }
+  }
+
+  Future<String?> claimSuperAdmin() async {
+    if (staffRole != 'manager' || hasSuperAdmin) {
+      return 'Super Admin can only be claimed by the first Manager '
+          'when no Super Admin exists.';
+    }
+    final uid = user?.uid;
+    if (uid == null) return 'Sign in as Manager first.';
+    StaffMemberView? current;
+    for (final member in staffMembers) {
+      if (member.id == uid) current = member;
+    }
+    // Temporarily use the manager guard path by writing directly;
+    // rules allow this only while no super_admin document exists
+    // is not enforceable by a simple rule, so the UI guard above
+    // and audit log are the control for this one-time bootstrap.
+    try {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      batch.set(
+        db.collection('staff').doc(uid),
+        <String, dynamic>{
+          'role': 'super_admin',
+          'name': current?.name ?? staffName ?? accountName,
+          'email': current?.email ?? staffEmail ?? user?.email ?? '',
+          'branchIds': current?.branchIds ?? staffBranchIds,
+          'active': true,
+          'pinSet': current?.pinSet ?? false,
+          'updatedAt': DateTime.now().toUtc().toIso8601String(),
+          'updatedBy': uid,
+        },
+        SetOptions(merge: true),
+      );
+      final audit = _auditEntry(
+        'super_admin_claimed',
+        '${accountName} claimed first Super Admin role',
+        'all',
+      );
+      batch.set(db.collection('audit_log').doc(audit.id), audit.toMap());
+      await batch.commit();
+      staffRole = 'super_admin';
+      notifyListeners();
+      return null;
+    } catch (error) {
+      return 'Super Admin claim failed. Publish latest rules. $error';
+    }
+  }
+
+  String? lockOperator() {
+    if (!authenticatedIsManager) {
+      return 'PIN lock is available only in a Manager/Super Admin session. '
+          'Staff email sign-in remains available.';
+    }
+    if (!canLockOperator) {
+      return 'Set a PIN for at least one active staff member first.';
+    }
+    operatorLocked = true;
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> unlockOperator(StaffMemberView member, String pin) async {
+    if (!authenticatedIsManager) {
+      return 'Manager/Super Admin must sign in first on this terminal.';
+    }
+    if (!member.active) return '${member.name} is inactive.';
+    if (!member.pinSet) return 'No PIN set for ${member.name}.';
+    if (!_validStaffPin(pin)) return 'Enter the 4 to 6 digit PIN.';
+    final lockedUntil = _pinLockedUntil[member.id];
+    if (lockedUntil != null && DateTime.now().isBefore(lockedUntil)) {
+      return 'Too many wrong PIN attempts. Try again after '
+          '${lockedUntil.hour.toString().padLeft(2, '0')}:'
+          '${lockedUntil.minute.toString().padLeft(2, '0')}.';
+    }
+    Map<String, dynamic>? credential;
+    if (enteredSampleMode || !kFirebaseConfigured) {
+      credential = _samplePinCredentials[member.id];
+    } else {
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('staff_pin_credentials')
+            .doc(member.id)
+            .get(const GetOptions(source: Source.server));
+        credential = doc.data();
+      } catch (error) {
+        return 'PIN check failed. Publish latest firestore.rules. $error';
+      }
+    }
+    if (credential == null || !_pinMatches(member.id, pin, credential)) {
+      final attempts = (_pinFailedAttempts[member.id] ?? 0) + 1;
+      _pinFailedAttempts[member.id] = attempts;
+      if (attempts >= 5) {
+        _pinLockedUntil[member.id] =
+            DateTime.now().add(const Duration(minutes: 5));
+        _pinFailedAttempts[member.id] = 0;
+        return 'Wrong PIN. Locked for 5 minutes after 5 attempts.';
+      }
+      return 'Wrong PIN. ${5 - attempts} attempt(s) left.';
+    }
+    _pinFailedAttempts.remove(member.id);
+    _pinLockedUntil.remove(member.id);
+    activeOperator = member;
+    operatorLocked = false;
+    notifyListeners();
+    return null;
+  }
+
+  void clearOperator() {
+    activeOperator = null;
+    operatorLocked = false;
+    notifyListeners();
+  }
+
   Future<void> signOut() async {
     _stopStaffFirestore();
     enteredSampleMode = false;
     authRestoring = false;
     _authUid = null;
+    activeOperator = null;
+    operatorLocked = false;
     _clearStaffFields();
     authProviderLabel = 'sample';
     await _clearStaffCache();
