@@ -1981,31 +1981,61 @@ class _AdminShellState extends State<AdminShell> {
     }
   }
 
-  Widget _stockSummaryCard(String label, int value, IconData icon) {
+  Widget _stockSummaryCard(
+    String label,
+    int value,
+    IconData icon, {
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
     return Expanded(
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-          child: Row(
-            children: <Widget>[
-              CircleAvatar(
-                radius: 15,
-                backgroundColor: const Color(0xFFF3E8C8),
-                child: Icon(icon, color: kGold, size: 17),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: '$label: $value${selected ? ', selected filter' : ''}',
+        child: Card(
+          margin: EdgeInsets.zero,
+          color: selected ? const Color(0xFFE7F0E4) : null,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: selected ? kGreen : const Color(0xFFE3D5B8),
+              width: selected ? 2 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              child: Row(
+                children: <Widget>[
+                  CircleAvatar(
+                    radius: 15,
+                    backgroundColor:
+                        selected ? kGreen : const Color(0xFFF3E8C8),
+                    child: Icon(
+                      icon,
+                      color: selected ? Colors.white : kGold,
+                      size: 17,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text('$value', style: const TextStyle(fontSize: 17, height: 1, fontWeight: FontWeight.w900, color: kGreen)),
+                        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: selected ? kGreen : kMuted, fontSize: 10.5, height: 1.1, fontWeight: selected ? FontWeight.w900 : FontWeight.normal)),
+                      ],
+                    ),
+                  ),
+                  if (selected)
+                    const Icon(Icons.check_circle, color: kGreen, size: 17),
+                ],
               ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text('$value', style: const TextStyle(fontSize: 17, height: 1, fontWeight: FontWeight.w900, color: kGreen)),
-                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kMuted, fontSize: 10.5, height: 1.1)),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -2181,7 +2211,22 @@ class _AdminShellState extends State<AdminShell> {
       );
     }
 
-    final visible = store.products.where((product) {
+    final selectedBranchIds =
+        branchFilter == 'all' ? kAllBranchIds : <String>[branchFilter];
+    String locationSearchText(Product product) => selectedBranchIds
+        .where(product.availableAt)
+        .map(
+          (branchId) =>
+              '${branchById(branchId).name} '
+              '${product.locationAt(branchId).searchText}',
+        )
+        .join(' ')
+        .toLowerCase();
+
+    // Summary counts use every active filter except the stock-status card
+    // itself. That keeps Low/Out counts useful while one status is selected,
+    // while Total units below follows the exact visible list.
+    final matching = store.products.where((product) {
       if (stockCategory != 'All' && product.category != stockCategory) {
         return false;
       }
@@ -2191,7 +2236,7 @@ class _AdminShellState extends State<AdminShell> {
       if (query.isNotEmpty &&
           !product.name.toLowerCase().contains(query) &&
           !product.category.toLowerCase().contains(query) &&
-          !product.locationSearchText.contains(query) &&
+          !locationSearchText(product).contains(query) &&
           !(product.internalBarcode ?? '').contains(query) &&
           !(product.cartonBarcode ?? '').contains(query) &&
           !(product.barcode ?? '').toLowerCase().contains(query)) {
@@ -2205,6 +2250,9 @@ class _AdminShellState extends State<AdminShell> {
           branchMatches(product, product.hasLocationAt)) {
         return false;
       }
+      return true;
+    }).toList();
+    final visible = matching.where((product) {
       if (stockFilter == 'Low') {
         return branchMatches(product, product.lowAt);
       }
@@ -2216,6 +2264,35 @@ class _AdminShellState extends State<AdminShell> {
       }
       return true;
     }).toList();
+    final filteredTotalUnits = visible.fold<int>(
+      0,
+      (total, product) =>
+          total +
+          selectedBranchIds
+              .where(product.availableAt)
+              .fold<int>(
+                0,
+                (branchTotal, branchId) =>
+                    branchTotal + product.stockAt(branchId),
+              ),
+    );
+    final filteredLowStockCount = matching.fold<int>(
+      0,
+      (total, product) =>
+          total + selectedBranchIds.where(product.lowAt).length,
+    );
+    final filteredOutOfStockCount = matching.fold<int>(
+      0,
+      (total, product) =>
+          total +
+          selectedBranchIds
+              .where(
+                (branchId) =>
+                    product.availableAt(branchId) &&
+                    product.stockAt(branchId) <= 0,
+              )
+              .length,
+    );
     visible.sort((a, b) {
       if (stockSort == 'Name') {
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -2298,11 +2375,33 @@ class _AdminShellState extends State<AdminShell> {
             const SizedBox(height: 9),
             Row(
               children: <Widget>[
-                _stockSummaryCard('Total units', store.totalUnitsFor(branchFilter), Icons.inventory_2),
+                _stockSummaryCard(
+                  'Total units',
+                  filteredTotalUnits,
+                  Icons.inventory_2,
+                  selected: stockFilter == 'All',
+                  onTap: () => setState(() => stockFilter = 'All'),
+                ),
                 const SizedBox(width: 8),
-                _stockSummaryCard('Low stock', store.lowStockCountFor(branchFilter), Icons.warning_amber),
+                _stockSummaryCard(
+                  'Low stock',
+                  filteredLowStockCount,
+                  Icons.warning_amber,
+                  selected: stockFilter == 'Low',
+                  onTap: () => setState(
+                    () => stockFilter = stockFilter == 'Low' ? 'All' : 'Low',
+                  ),
+                ),
                 const SizedBox(width: 8),
-                _stockSummaryCard('Out of stock', store.outOfStockCountFor(branchFilter), Icons.remove_shopping_cart_outlined),
+                _stockSummaryCard(
+                  'Out of stock',
+                  filteredOutOfStockCount,
+                  Icons.remove_shopping_cart_outlined,
+                  selected: stockFilter == 'Out',
+                  onTap: () => setState(
+                    () => stockFilter = stockFilter == 'Out' ? 'All' : 'Out',
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 9),
