@@ -36,17 +36,32 @@ class _Tx {
 }
 
 class AdminPaymentsPage extends StatefulWidget {
-  const AdminPaymentsPage({super.key, required this.store});
+  const AdminPaymentsPage({
+    super.key,
+    required this.store,
+    this.initialBranchFilter = 'all',
+    this.initialDetail = 'all',
+  });
 
   final AdminStore store;
+  final String initialBranchFilter;
+  final String initialDetail;
 
   @override
   State<AdminPaymentsPage> createState() => _AdminPaymentsPageState();
 }
 
 class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
-  String branchFilter = 'all';
+  late String branchFilter;
   String providerFilter = 'all';
+  late String detailFilter;
+
+  @override
+  void initState() {
+    super.initState();
+    branchFilter = widget.initialBranchFilter;
+    detailFilter = widget.initialDetail;
+  }
 
   AdminStore get store => widget.store;
 
@@ -86,11 +101,26 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
       }
     }
     txs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return txs
-        .where((tx) =>
-            (branchFilter == 'all' || tx.branchId == branchFilter) &&
-            (providerFilter == 'all' || tx.provider == providerFilter))
-        .toList();
+    return txs.where((tx) {
+      if (branchFilter != 'all' && tx.branchId != branchFilter) {
+        return false;
+      }
+      if (providerFilter != 'all' && tx.provider != providerFilter) {
+        return false;
+      }
+      if (detailFilter == 'salesToday') {
+        if (!_today(tx.createdAt)) return false;
+        if (tx.order != null && tx.order!.status == 'cancelled') {
+          return false;
+        }
+        if (tx.sale != null && !tx.sale!.isCompleted) return false;
+      }
+      if (detailFilter == 'posToday') {
+        if (!_today(tx.createdAt) || tx.sale == null) return false;
+        if (!tx.sale!.isCompleted) return false;
+      }
+      return true;
+    }).toList();
   }
 
   String _providerLabel(String provider) => provider == 'counter'
@@ -263,8 +293,12 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: <Widget>[
-        const Text(
-          'Payments',
+        Text(
+          detailFilter == 'salesToday'
+              ? 'Sales today detail'
+              : detailFilter == 'posToday'
+                  ? 'POS sales today detail'
+                  : 'Payments',
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w900,
@@ -273,10 +307,16 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
         ),
         const SizedBox(height: 4),
         Text(
-          kFirebaseConfigured
-              ? 'Signed in as ${store.staffRole ?? 'staff'} '
-                  '(${store.authProviderLabel}).'
-              : 'Sample manager mode - sample transactions only.',
+          detailFilter == 'salesToday'
+              ? 'Pickup orders and completed POS sales for today, '
+                  'filtered by the branch selected on Dashboard.'
+              : detailFilter == 'posToday'
+                  ? 'Completed counter POS sales for today, filtered '
+                      'by the branch selected on Dashboard.'
+                  : kFirebaseConfigured
+                      ? 'Signed in as ${store.staffRole ?? 'staff'} '
+                          '(${store.authProviderLabel}).'
+                      : 'Sample manager mode - sample transactions only.',
           style: const TextStyle(color: kMuted),
         ),
         const SizedBox(height: 10),
@@ -296,6 +336,74 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
               ),
           ],
         ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            ChoiceChip(
+              label: const Text('All transactions'),
+              selected: detailFilter == 'all',
+              onSelected: (_) => setState(() => detailFilter = 'all'),
+            ),
+            ChoiceChip(
+              label: const Text('Sales today'),
+              selected: detailFilter == 'salesToday',
+              onSelected: (_) =>
+                  setState(() => detailFilter = 'salesToday'),
+            ),
+            ChoiceChip(
+              label: const Text('POS today'),
+              selected: detailFilter == 'posToday',
+              onSelected: (_) => setState(() => detailFilter = 'posToday'),
+            ),
+          ],
+        ),
+        if (detailFilter != 'all') ...<Widget>[
+          const SizedBox(height: 10),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              dense: true,
+              leading: Icon(
+                detailFilter == 'posToday'
+                    ? Icons.point_of_sale
+                    : Icons.payments,
+                color: kGold,
+              ),
+              title: Text(
+                detailFilter == 'posToday'
+                    ? 'Completed POS sales today'
+                    : 'Pickup + POS sales today',
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: Text(
+                '${branchFilter == 'all' ? 'All branches' : branchById(branchFilter).name} - '
+                '${txs.length} transaction rows',
+              ),
+              trailing: Text(
+                money(
+                  detailFilter == 'posToday'
+                      ? store.posSales
+                          .where(
+                            (sale) =>
+                                sale.isCompleted &&
+                                (branchFilter == 'all' ||
+                                    sale.branchId == branchFilter) &&
+                                _today(sale.createdAt),
+                          )
+                          .fold(0.0, (sum, sale) => sum + sale.total)
+                      : store.todaySalesFor(branchFilter),
+                ),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w900,
+                  color: kGreen,
+                  fontSize: 17,
+                ),
+              ),
+            ),
+          ),
+        ],
         const SectionTitle(title: 'Today by provider'),
         Card(
           child: Padding(
@@ -340,43 +448,13 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
             ),
           ),
         ),
-        const SectionTitle(title: 'Payment providers and status'),
-        for (final config in store.paymentProviders)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Card(
-              child: SwitchListTile(
-                dense: true,
-                value: config.enabled,
-                activeThumbColor: kGreen,
-                onChanged: (value) {
-                  config.enabled = value;
-                  store.savePaymentProviderSettings();
-                  setState(() {});
-                },
-                title: Text(
-                  config.label,
-                  style: const TextStyle(fontWeight: FontWeight.w900),
-                ),
-                subtitle: Text(
-                  '${config.terminalName} - ${_statusFor(config)}',
-                ),
-              ),
-            ),
-          ),
-        const Card(
-          child: Padding(
-            padding: EdgeInsets.all(14),
-            child: Text(
-              'Stripe secret key, Zeller/Square credentials and OAuth '
-              'tokens must stay on a server only - never in this app '
-              'or chat. Automatic terminal sending and live Stripe '
-              'refunds switch on after merchant/server setup.',
-              style: TextStyle(color: kMuted),
-            ),
-          ),
+        SectionTitle(
+          title: detailFilter == 'salesToday'
+              ? 'Today pickup orders + POS transactions'
+              : detailFilter == 'posToday'
+                  ? 'Today POS transactions'
+                  : 'Transactions',
         ),
-        const SectionTitle(title: 'Transactions'),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -403,7 +481,11 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
           const Card(
             child: ListTile(
               leading: Icon(Icons.receipt_long_outlined, color: kGold),
-              title: Text('No transactions for this filter'),
+              title: Text(
+                detailFilter == 'all'
+                    ? 'No transactions for this filter'
+                    : 'No sales today for this branch/provider filter',
+              ),
             ),
           )
         else
@@ -451,6 +533,42 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
                 ),
               ),
             ),
+        const SectionTitle(title: 'Payment providers and status'),
+        for (final config in store.paymentProviders)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Card(
+              child: SwitchListTile(
+                dense: true,
+                value: config.enabled,
+                activeThumbColor: kGreen,
+                onChanged: (value) {
+                  config.enabled = value;
+                  store.savePaymentProviderSettings();
+                  setState(() {});
+                },
+                title: Text(
+                  config.label,
+                  style: const TextStyle(fontWeight: FontWeight.w900),
+                ),
+                subtitle: Text(
+                  '${config.terminalName} - ${_statusFor(config)}',
+                ),
+              ),
+            ),
+          ),
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(14),
+            child: Text(
+              'Stripe secret key, Zeller/Square credentials and OAuth '
+              'tokens must stay on a server only - never in this app '
+              'or chat. Automatic terminal sending and live Stripe '
+              'refunds switch on after merchant/server setup.',
+              style: TextStyle(color: kMuted),
+            ),
+          ),
+        ),
       ],
     );
   }

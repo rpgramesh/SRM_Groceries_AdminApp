@@ -80,6 +80,9 @@ class _AdminShellState extends State<AdminShell> {
   String stockLocationFilter = 'All locations';
   String stockSort = 'Aisle';
   String loyaltySearch = '';
+  String loyaltyDetail = 'members';
+  String paymentsDetail = 'all';
+  int paymentsRequest = 0;
   String productCategory = 'All';
   final Set<String> popularSelection = <String>{};
   String stockCategory = 'All';
@@ -95,11 +98,23 @@ class _AdminShellState extends State<AdminShell> {
     }, onError: (Object _) {});
   }
 
-  void _selectTab(int index) {
-    setState(() => tab = index);
+  void _selectTab(int index, {bool fromDashboard = false}) {
+    setState(() {
+      tab = index;
+      if (!fromDashboard && index == 6) loyaltyDetail = 'members';
+      if (!fromDashboard && index == 7) {
+        paymentsDetail = 'all';
+        paymentsRequest++;
+      }
+    });
     SharedPreferences.getInstance()
         .then((prefs) => prefs.setInt('kisaan_admin_tab', index))
         .catchError((Object _) => false);
+  }
+
+  void _openDashboardDetail(int index, [VoidCallback? update]) {
+    if (update != null) setState(update);
+    _selectTab(index, fromDashboard: true);
   }
 
   @override
@@ -138,7 +153,12 @@ class _AdminShellState extends State<AdminShell> {
           _stockPage(),
           _offersPage(),
           _loyaltyPage(),
-          AdminPaymentsPage(store: store),
+          AdminPaymentsPage(
+            key: ValueKey<String>('payments-$paymentsRequest'),
+            store: store,
+            initialBranchFilter: branchFilter,
+            initialDetail: paymentsDetail,
+          ),
           _settingsPage(),
         ];
         return Scaffold(
@@ -351,47 +371,62 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
-  Widget _statCard(String label, String value, IconData icon) {
+  Widget _statCard(
+    String label,
+    String value,
+    IconData icon, {
+    VoidCallback? onTap,
+  }) {
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      child: Row(
+        children: <Widget>[
+          CircleAvatar(
+            radius: 19,
+            backgroundColor: const Color(0xFFF3E8C8),
+            child: Icon(icon, color: kGold, size: 21),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    height: 1.05,
+                    fontWeight: FontWeight.w900,
+                    color: kGreen,
+                  ),
+                ),
+                Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kMuted, fontSize: 11.5),
+                ),
+              ],
+            ),
+          ),
+          if (onTap != null)
+            const Icon(Icons.chevron_right, color: kGold, size: 22),
+        ],
+      ),
+    );
     return Card(
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-        child: Row(
-          children: <Widget>[
-            CircleAvatar(
-              radius: 19,
-              backgroundColor: const Color(0xFFF3E8C8),
-              child: Icon(icon, color: kGold, size: 21),
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? content
+          : Semantics(
+              button: true,
+              label: '$label $value. Open details',
+              child: InkWell(onTap: onTap, child: content),
             ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 19,
-                      height: 1.05,
-                      fontWeight: FontWeight.w900,
-                      color: kGreen,
-                    ),
-                  ),
-                  Text(
-                    label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: kMuted, fontSize: 11.5),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -437,56 +472,103 @@ class _AdminShellState extends State<AdminShell> {
               ),
             ),
         const SizedBox(height: 6),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
-          mainAxisExtent: 64,
-          children: <Widget>[
-            _statCard('Sales today', money(store.todaySalesFor(branchFilter)),
-                Icons.payments),
-            _statCard('New orders', '${store.newOrdersFor(branchFilter)}',
-                Icons.fiber_new),
-            _statCard(
-              'Products',
-              '${store.productCountFor(branchFilter)}',
-              Icons.inventory_2,
-            ),
-            _statCard(
-              'Low stock rows (5 or less)',
-              '${lowStock.length}',
-              Icons.warning_amber,
-            ),
-            _statCard(
-              'Loyalty members',
-              '${store.loyaltyAccounts.length}',
-              Icons.card_membership,
-            ),
-            _statCard(
-              'POS sales today',
-              money(
-                store.posSales
-                    .where(
-                      (sale) =>
-                          sale.isCompleted &&
-                          (branchFilter == 'all' ||
-                              sale.branchId == branchFilter) &&
-                          sale.createdAt.year == DateTime.now().year &&
-                          sale.createdAt.month == DateTime.now().month &&
-                          sale.createdAt.day == DateTime.now().day,
-                    )
-                    .fold(0.0, (sum, sale) => sum + sale.total),
-              ),
-              Icons.point_of_sale,
-            ),
-            _statCard(
-              'Points outstanding',
-              '${store.loyaltyPointsOutstanding}',
-              Icons.stars,
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 1100
+                ? 4
+                : constraints.maxWidth >= 700
+                    ? 3
+                    : 2;
+            return GridView.count(
+              crossAxisCount: columns,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+              mainAxisExtent: 68,
+              children: <Widget>[
+                _statCard(
+                  'Sales today',
+                  money(store.todaySalesFor(branchFilter)),
+                  Icons.payments,
+                  onTap: () => _openDashboardDetail(7, () {
+                    paymentsDetail = 'salesToday';
+                    paymentsRequest++;
+                  }),
+                ),
+                _statCard(
+                  'New orders',
+                  '${store.newOrdersFor(branchFilter)}',
+                  Icons.fiber_new,
+                  onTap: () => _openDashboardDetail(
+                    1,
+                    () => orderFilter = 'new',
+                  ),
+                ),
+                _statCard(
+                  'Products',
+                  '${store.productCountFor(branchFilter)}',
+                  Icons.inventory_2,
+                  onTap: () => _openDashboardDetail(3, () {
+                    productSearch = '';
+                    productCategory = 'All';
+                    popularSelection.clear();
+                  }),
+                ),
+                _statCard(
+                  'Low stock rows (5 or less)',
+                  '${lowStock.length}',
+                  Icons.warning_amber,
+                  onTap: () => _openDashboardDetail(4, () {
+                    stockFilter = 'LowOrOut';
+                    stockSearch = '';
+                    stockCategory = 'All';
+                    stockLocationFilter = 'All locations';
+                    stockSort = 'Low stock';
+                  }),
+                ),
+                _statCard(
+                  'Loyalty members',
+                  '${store.loyaltyAccounts.length}',
+                  Icons.card_membership,
+                  onTap: () => _openDashboardDetail(6, () {
+                    loyaltyDetail = 'members';
+                    loyaltySearch = '';
+                  }),
+                ),
+                _statCard(
+                  'POS sales today',
+                  money(
+                    store.posSales
+                        .where(
+                          (sale) =>
+                              sale.isCompleted &&
+                              (branchFilter == 'all' ||
+                                  sale.branchId == branchFilter) &&
+                              sale.createdAt.year == DateTime.now().year &&
+                              sale.createdAt.month == DateTime.now().month &&
+                              sale.createdAt.day == DateTime.now().day,
+                        )
+                        .fold(0.0, (sum, sale) => sum + sale.total),
+                  ),
+                  Icons.point_of_sale,
+                  onTap: () => _openDashboardDetail(7, () {
+                    paymentsDetail = 'posToday';
+                    paymentsRequest++;
+                  }),
+                ),
+                _statCard(
+                  'Points outstanding',
+                  '${store.loyaltyPointsOutstanding}',
+                  Icons.stars,
+                  onTap: () => _openDashboardDetail(6, () {
+                    loyaltyDetail = 'points';
+                    loyaltySearch = '';
+                  }),
+                ),
+              ],
+            );
+          },
         ),
         const SectionTitle(title: 'Low stock by branch'),
         if (lowStock.isEmpty)
@@ -503,7 +585,14 @@ class _AdminShellState extends State<AdminShell> {
               child: Card(
                 child: ListTile(
                   dense: true,
-                  onTap: () => setState(() => tab = 4),
+                  onTap: () => _openDashboardDetail(4, () {
+                    branchFilter = row.branchId;
+                    stockFilter = 'LowOrOut';
+                    stockSearch = '';
+                    stockCategory = 'All';
+                    stockLocationFilter = 'All locations';
+                    stockSort = 'Low stock';
+                  }),
                   visualDensity: VisualDensity.compact,
                   contentPadding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -971,6 +1060,8 @@ class _AdminShellState extends State<AdminShell> {
     final visible = store.products
         .where(
           (product) =>
+              (branchFilter == 'all' ||
+                  product.availableAt(branchFilter)) &&
               (productCategory == 'All' ||
                   product.category == productCategory) &&
               (query.isEmpty ||
@@ -1083,7 +1174,14 @@ class _AdminShellState extends State<AdminShell> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _branchFilterChips(),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: TextField(
               onChanged: (value) => setState(() => productSearch = value),
               decoration: const InputDecoration(
@@ -2256,6 +2354,12 @@ class _AdminShellState extends State<AdminShell> {
       if (stockFilter == 'Low') {
         return branchMatches(product, product.lowAt);
       }
+      if (stockFilter == 'LowOrOut') {
+        return branchMatches(
+          product,
+          (branchId) => product.stockAt(branchId) <= 5,
+        );
+      }
       if (stockFilter == 'Out') {
         return branchMatches(
           product,
@@ -2438,8 +2542,8 @@ class _AdminShellState extends State<AdminShell> {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
-                for (final filter in <String>['All', 'Low', 'Out'])
-                  ChoiceChip(label: Text(filter == 'All' ? 'All stock' : '$filter stock'), selected: stockFilter == filter, onSelected: (_) => setState(() => stockFilter = filter), visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                for (final filter in <String>['All', 'Low', 'Out', 'LowOrOut'])
+                  ChoiceChip(label: Text(filter == 'All' ? 'All stock' : filter == 'LowOrOut' ? 'Low + Out (5 or less)' : '$filter stock'), selected: stockFilter == filter, onSelected: (_) => setState(() => stockFilter = filter), visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
                 for (final filter in <String>['All locations', 'Location set', 'No location'])
                   ChoiceChip(label: Text(filter), selected: stockLocationFilter == filter, onSelected: (_) => setState(() => stockLocationFilter = filter), visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
                 const Text('Sort:', style: TextStyle(fontWeight: FontWeight.w900, color: kGreen)),
@@ -3562,12 +3666,21 @@ class _AdminShellState extends State<AdminShell> {
           account.phone.contains(query) ||
           account.email.toLowerCase().contains(query);
     }).toList();
+    members.sort((a, b) {
+      if (loyaltyDetail == 'points') {
+        final byPoints = b.pointsBalance.compareTo(a.pointsBalance);
+        if (byPoints != 0) return byPoints;
+      }
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
     final transactions = store.loyaltyTransactionsFor(branchFilter);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
-        const Text(
-          'Loyalty points',
+        Text(
+          loyaltyDetail == 'points'
+              ? 'Points outstanding detail'
+              : 'Loyalty members',
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w900,
@@ -3575,26 +3688,54 @@ class _AdminShellState extends State<AdminShell> {
           ),
         ),
         const SizedBox(height: 4),
-        const Text(
-          'Members earn on completed pickup orders and redeem at '
-          'cart/checkout. Sample members are labelled SAMPLE.',
-          style: TextStyle(color: kMuted),
+        Text(
+          loyaltyDetail == 'points'
+              ? 'Highest member balances first. Points history follows '
+                  'the selected branch filter.'
+              : 'Members earn on completed pickup orders and redeem at '
+                  'cart/checkout. Sample members are labelled SAMPLE.',
+          style: const TextStyle(color: kMuted),
         ),
         const SizedBox(height: 12),
         _branchFilterChips(),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            ChoiceChip(
+              label: const Text('Members'),
+              selected: loyaltyDetail == 'members',
+              onSelected: (_) => setState(() => loyaltyDetail = 'members'),
+            ),
+            ChoiceChip(
+              label: const Text('Points outstanding'),
+              selected: loyaltyDetail == 'points',
+              onSelected: (_) => setState(() => loyaltyDetail = 'points'),
+            ),
+          ],
+        ),
         const SizedBox(height: 14),
         GridView.count(
-          crossAxisCount: 2,
+          crossAxisCount: MediaQuery.sizeOf(context).width >= 900 ? 4 : 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisSpacing: 8,
           mainAxisSpacing: 8,
           mainAxisExtent: 64,
           children: <Widget>[
-            _statCard('Members', '${store.loyaltyAccounts.length}',
-                Icons.card_membership),
-            _statCard('Points outstanding',
-                '${store.loyaltyPointsOutstanding}', Icons.stars),
+            _statCard(
+              'Members',
+              '${store.loyaltyAccounts.length}',
+              Icons.card_membership,
+              onTap: () => setState(() => loyaltyDetail = 'members'),
+            ),
+            _statCard(
+              'Points outstanding',
+              '${store.loyaltyPointsOutstanding}',
+              Icons.stars,
+              onTap: () => setState(() => loyaltyDetail = 'points'),
+            ),
             _statCard(
               'Points earned (${branchFilter == 'all' ? 'both branches' : branchById(branchFilter).name})',
               '${store.loyaltyPointsForBranch(branchFilter, 'earn')}',
@@ -3607,10 +3748,12 @@ class _AdminShellState extends State<AdminShell> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        _loyaltySettingsCard(),
-        _parityAdminSection(),
-        const SectionTitle(title: 'Members'),
+        const SizedBox(height: 4),
+        SectionTitle(
+          title: loyaltyDetail == 'points'
+              ? 'Members by points balance'
+              : 'Members',
+        ),
         TextField(
           onChanged: (value) => setState(() => loyaltySearch = value),
           decoration: const InputDecoration(
@@ -3714,6 +3857,9 @@ class _AdminShellState extends State<AdminShell> {
                 ),
               ),
             ),
+        const SizedBox(height: 16),
+        _loyaltySettingsCard(),
+        _parityAdminSection(),
       ],
     );
   }
