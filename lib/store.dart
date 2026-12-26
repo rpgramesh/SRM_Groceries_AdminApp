@@ -1756,6 +1756,10 @@ class AdminStore extends ChangeNotifier {
   }
 
   Future<String?> signInWithFacebook() async {
+    if (isWindows) {
+      return 'Facebook sign-in is not available on Windows. '
+          'Use staff email sign-in on this Windows terminal.';
+    }
     if (!kFirebaseConfigured) {
       return 'Facebook sign-in setup is pending: create the Meta app, '
           'enable Facebook in Firebase Authentication with the Meta '

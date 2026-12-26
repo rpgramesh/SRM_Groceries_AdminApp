@@ -13,8 +13,8 @@
 // - Bill-photo OCR (ML Kit) is Android/iOS only; desktop pastes
 //   bill text or picks a photo file for reference.
 // - Google sign-in plugin supports Android/iOS/macOS/web, not
-//   Windows; Windows uses sample mode now and needs an email or
-//   server sign-in path before live Firebase use there.
+//   Windows; Windows POS uses Firebase Email/Password staff sign-in
+//   with the registered Admin web app config for real Firestore data.
 
 import 'package:flutter/foundation.dart';
 

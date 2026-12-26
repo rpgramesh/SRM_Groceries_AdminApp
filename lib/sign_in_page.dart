@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
+import 'desktop_support.dart';
 import 'firebase_options.dart';
 import 'store.dart';
 
@@ -93,10 +94,15 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
                     const SizedBox(height: 6),
                     Text(
                       kFirebaseConfigured
-                          ? 'Staff sign-in required. Your account must '
-                              'have a staff role (manager or staff) in '
-                              'Firestore. Customer accounts cannot '
-                              'enter Admin.'
+                          ? isWindows
+                              ? 'Windows POS real-data mode. Sign in '
+                                  'with your staff email and password. '
+                                  'Your account must have a staff role '
+                                  '(manager or staff) in Firestore.'
+                              : 'Staff sign-in required. Your account must '
+                                  'have a staff role (manager or staff) in '
+                                  'Firestore. Customer accounts cannot '
+                                  'enter Admin.'
                           : 'Sample mode: Firebase setup is pending, '
                               'so sign-in buttons explain the setup. '
                               'Sample manager entry is for prototype '
@@ -105,6 +111,7 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
                       style: const TextStyle(color: kMuted),
                     ),
                     const SizedBox(height: 16),
+                    if (!isWindows) ...<Widget>[
                     _button(
                       label: store.checkingAccess
                           ? 'Checking access...'
@@ -122,6 +129,7 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
                       foreground: Colors.white,
                       onPressed: () => _run(store.signInWithFacebook),
                     ),
+                    ],
                     const SizedBox(height: 14),
                     const Row(
                       children: <Widget>[
