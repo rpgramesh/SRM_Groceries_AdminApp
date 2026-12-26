@@ -1,7 +1,7 @@
 name: kisaan_foods_admin
 description: Kisaan Foods admin app for Cobblebank and Delahey branches.
 publish_to: 'none'
-version: 1.31.0+67
+version: 1.32.0+68
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
