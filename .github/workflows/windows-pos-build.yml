@@ -1,0 +1,62 @@
+name: Kisaan Admin Windows POS build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-pos-build.yml"
+      - "lib/**"
+      - "windows/**"
+      - "assets/**"
+      - "pubspec.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Show Flutter version
+        run: flutter --version
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Package portable POS folder
+        shell: pwsh
+        run: |
+          $src = "build/windows/x64/runner/Release"
+          if (-not (Test-Path "$src/kisaan_foods_admin.exe")) { throw "kisaan_foods_admin.exe not found in $src" }
+          New-Item -ItemType Directory -Force "dist/Kisaan_Foods_Admin_POS_Windows" | Out-Null
+          Copy-Item "$src/*" "dist/Kisaan_Foods_Admin_POS_Windows" -Recurse -Force
+          @"
+          Kisaan Foods Admin POS - Windows test build
+
+          1. Extract this whole folder. Do not run the exe from inside the zip.
+          2. Double-click kisaan_foods_admin.exe.
+          3. Keep all DLLs and the data folder beside the exe.
+          4. This test build runs in sample/local mode because Windows Firebase is not registered yet.
+          5. USB barcode scanner works as keyboard input in the POS barcode field.
+          "@ | Set-Content "dist/Kisaan_Foods_Admin_POS_Windows/README_FIRST.txt"
+
+      - name: Upload Windows POS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kisaan_Foods_Admin_POS_Windows
+          path: dist/Kisaan_Foods_Admin_POS_Windows
+          if-no-files-found: error
+          retention-days: 14
