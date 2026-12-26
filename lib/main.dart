@@ -219,149 +219,135 @@ class _AdminShellState extends State<AdminShell> {
               Expanded(child: pages[tab]),
             ],
           ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: tab,
-            onDestinationSelected: _selectTab,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: <NavigationDestination>[
-              const NavigationDestination(
-                icon: AdminColorIcon(
-                  emoji: '📊',
-                  colors: <Color>[Color(0xFF7DD3FC), Color(0xFF2563EB)],
-                ),
-                selectedIcon: AdminColorIcon(
-                  emoji: '📊',
-                  colors: <Color>[Color(0xFF38BDF8), Color(0xFF1D4ED8)],
-                  selected: true,
-                ),
-                label: 'Dashboard',
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: store.newOrders > 0,
-                  label: Text('${store.newOrders}'),
-                  child: const AdminColorIcon(
-                    emoji: '🧾',
-                    colors: <Color>[Color(0xFFFDBA74), Color(0xFFEA580C)],
-                  ),
-                ),
-                selectedIcon: Badge(
-                  isLabelVisible: store.newOrders > 0,
-                  label: Text('${store.newOrders}'),
-                  child: const AdminColorIcon(
-                    emoji: '🧾',
-                    colors: <Color>[Color(0xFFFB923C), Color(0xFFC2410C)],
-                    selected: true,
-                  ),
-                ),
-                label: 'Orders',
-              ),
-              const NavigationDestination(
-                icon: AdminColorIcon(
-                  emoji: '🛍️',
-                  colors: <Color>[Color(0xFF6EE7B7), Color(0xFF059669)],
-                ),
-                selectedIcon: AdminColorIcon(
-                  emoji: '🛍️',
-                  colors: <Color>[Color(0xFF34D399), Color(0xFF047857)],
-                  selected: true,
-                ),
-                label: 'POS',
-              ),
-              const NavigationDestination(
-                icon: AdminColorIcon(
-                  emoji: '📦',
-                  colors: <Color>[Color(0xFFFDE68A), Color(0xFFD97706)],
-                ),
-                selectedIcon: AdminColorIcon(
-                  emoji: '📦',
-                  colors: <Color>[Color(0xFFFBBF24), Color(0xFFB45309)],
-                  selected: true,
-                ),
-                label: 'Products',
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible:
-                      store.lowStockCountFor('all') +
-                              store.outOfStockCountFor('all') >
-                          0,
-                  label: Text(
-                    '${store.lowStockCountFor('all') + store.outOfStockCountFor('all')}',
-                  ),
-                  child: const AdminColorIcon(
-                    emoji: '🏭',
-                    colors: <Color>[Color(0xFFA5B4FC), Color(0xFF4F46E5)],
-                  ),
-                ),
-                selectedIcon: Badge(
-                  isLabelVisible:
-                      store.lowStockCountFor('all') +
-                              store.outOfStockCountFor('all') >
-                          0,
-                  label: Text(
-                    '${store.lowStockCountFor('all') + store.outOfStockCountFor('all')}',
-                  ),
-                  child: const AdminColorIcon(
-                    emoji: '🏭',
-                    colors: <Color>[Color(0xFF818CF8), Color(0xFF4338CA)],
-                    selected: true,
-                  ),
-                ),
-                label: 'Stock',
-              ),
-              const NavigationDestination(
-                icon: AdminColorIcon(
-                  emoji: '🏷️',
-                  colors: <Color>[Color(0xFFF9A8D4), Color(0xFFDB2777)],
-                ),
-                selectedIcon: AdminColorIcon(
-                  emoji: '🏷️',
-                  colors: <Color>[Color(0xFFF472B6), Color(0xFFBE185D)],
-                  selected: true,
-                ),
-                label: 'Offers',
-              ),
-              const NavigationDestination(
-                icon: AdminColorIcon(
-                  emoji: '🎁',
-                  colors: <Color>[Color(0xFFFDE68A), Color(0xFFCA8A04)],
-                ),
-                selectedIcon: AdminColorIcon(
-                  emoji: '🎁',
-                  colors: <Color>[Color(0xFFFACC15), Color(0xFFA16207)],
-                  selected: true,
-                ),
-                label: 'Loyalty',
-              ),
-              const NavigationDestination(
-                icon: AdminColorIcon(
-                  emoji: '💳',
-                  colors: <Color>[Color(0xFF67E8F9), Color(0xFF0891B2)],
-                ),
-                selectedIcon: AdminColorIcon(
-                  emoji: '💳',
-                  colors: <Color>[Color(0xFF22D3EE), Color(0xFF0E7490)],
-                  selected: true,
-                ),
-                label: 'Payments',
-              ),
-              const NavigationDestination(
-                icon: AdminColorIcon(
-                  emoji: '⚙️',
-                  colors: <Color>[Color(0xFFC4B5FD), Color(0xFF7C3AED)],
-                ),
-                selectedIcon: AdminColorIcon(
-                  emoji: '⚙️',
-                  colors: <Color>[Color(0xFFA78BFA), Color(0xFF6D28D9)],
-                  selected: true,
-                ),
-                label: 'Settings',
-              ),
-            ],
-          ),
+          bottomNavigationBar: _adminBottomNav(),
         );
       },
+    );
+  }
+
+
+  Widget _adminBottomNav() {
+    final stockBadge =
+        store.lowStockCountFor('all') + store.outOfStockCountFor('all');
+    final items = <({String label, String emoji, List<Color> colors, int badge})>[
+      (label: 'Dashboard', emoji: '📊', colors: const <Color>[Color(0xFF7DD3FC), Color(0xFF2563EB)], badge: 0),
+      (label: 'Orders', emoji: '🧾', colors: const <Color>[Color(0xFFFDBA74), Color(0xFFEA580C)], badge: store.newOrders),
+      (label: 'POS', emoji: '🛍️', colors: const <Color>[Color(0xFF6EE7B7), Color(0xFF059669)], badge: 0),
+      (label: 'Products', emoji: '📦', colors: const <Color>[Color(0xFFFDE68A), Color(0xFFD97706)], badge: 0),
+      (label: 'Stock', emoji: '🏭', colors: const <Color>[Color(0xFFA5B4FC), Color(0xFF4F46E5)], badge: stockBadge),
+      (label: 'Offers', emoji: '🏷️', colors: const <Color>[Color(0xFFF9A8D4), Color(0xFFDB2777)], badge: 0),
+      (label: 'Loyalty', emoji: '🎁', colors: const <Color>[Color(0xFFFDE68A), Color(0xFFCA8A04)], badge: 0),
+      (label: 'Payments', emoji: '💳', colors: const <Color>[Color(0xFF67E8F9), Color(0xFF0891B2)], badge: 0),
+      (label: 'Settings', emoji: '⚙️', colors: const <Color>[Color(0xFFC4B5FD), Color(0xFF7C3AED)], badge: 0),
+    ];
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: 88,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 6,
+              top: 24,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0xFFE3D5B8)),
+                  boxShadow: const <BoxShadow>[
+                    BoxShadow(color: Color(0x22000000), blurRadius: 14, offset: Offset(0, -3)),
+                  ],
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  for (var i = 0; i < items.length; i++)
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => _selectTab(i),
+                        borderRadius: BorderRadius.circular(20),
+                        child: SizedBox(
+                          height: 88,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: <Widget>[
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 260),
+                                curve: Curves.easeOutCubic,
+                                width: tab == i ? 52 : 38,
+                                height: tab == i ? 52 : 34,
+                                transform: Matrix4.translationValues(0, tab == i ? -10 : 0, 0),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: tab == i ? kGreen : Colors.transparent,
+                                  border: tab == i
+                                      ? Border.all(color: Colors.white, width: 4)
+                                      : null,
+                                  boxShadow: tab == i
+                                      ? const <BoxShadow>[
+                                          BoxShadow(color: Color(0x55173D2A), blurRadius: 12, offset: Offset(0, 5)),
+                                        ]
+                                      : null,
+                                ),
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  alignment: Alignment.center,
+                                  children: <Widget>[
+                                    if (tab == i)
+                                      Text(items[i].emoji, style: const TextStyle(fontSize: 25, height: 1))
+                                    else
+                                      AdminColorIcon(emoji: items[i].emoji, colors: items[i].colors),
+                                    if (items[i].badge > 0)
+                                      Positioned(
+                                        right: tab == i ? -8 : -10,
+                                        top: tab == i ? -8 : -7,
+                                        child: Container(
+                                          constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFB3261E),
+                                            borderRadius: BorderRadius.circular(999),
+                                            border: Border.all(color: Colors.white, width: 1.5),
+                                          ),
+                                          child: Text(
+                                            '${items[i].badge}',
+                                            style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, height: 1),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 220),
+                                style: TextStyle(
+                                  color: tab == i ? kGreen : kMuted,
+                                  fontSize: 10,
+                                  height: 1,
+                                  fontWeight: tab == i ? FontWeight.w900 : FontWeight.w700,
+                                ),
+                                child: Text(items[i].label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
+                              const SizedBox(height: 9),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1998,24 +1984,26 @@ class _AdminShellState extends State<AdminShell> {
   Widget _stockSummaryCard(String label, int value, IconData icon) {
     return Expanded(
       child: Card(
+        margin: EdgeInsets.zero,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          child: Row(
             children: <Widget>[
-              Icon(icon, color: kGold, size: 22),
-              const SizedBox(height: 6),
-              Text(
-                '$value',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  color: kGreen,
-                ),
+              CircleAvatar(
+                radius: 15,
+                backgroundColor: const Color(0xFFF3E8C8),
+                child: Icon(icon, color: kGold, size: 17),
               ),
-              Text(
-                label,
-                style: const TextStyle(color: kMuted, fontSize: 12),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text('$value', style: const TextStyle(fontSize: 17, height: 1, fontWeight: FontWeight.w900, color: kGreen)),
+                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kMuted, fontSize: 10.5, height: 1.1)),
+                  ],
+                ),
               ),
             ],
           ),
@@ -2028,80 +2016,66 @@ class _AdminShellState extends State<AdminShell> {
     final stock = product.stockAt(branch.id);
     final status = product.stockStatusAt(branch.id);
     final soldHere = product.availableAt(branch.id);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    final hasLocation = product.hasLocationAt(branch.id);
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBF2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE9DCC0)),
+      ),
       child: Row(
         children: <Widget>[
-          SizedBox(
-            width: 118,
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(
-                  branch.name,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                Row(
+                  children: <Widget>[
+                    Flexible(child: Text(branch.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, color: kGreen))),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: _stockStatusColor(status).withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: _stockStatusColor(status).withValues(alpha: 0.45)),
+                      ),
+                      child: Text(status, style: TextStyle(color: _stockStatusColor(status), fontSize: 10, height: 1, fontWeight: FontWeight.w900)),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 3),
                 Text(
-                  product.hasLocationAt(branch.id)
-                      ? '📍 ${product.locationLabelAt(branch.id)}'
-                      : 'No aisle/rack set',
-                  style: TextStyle(
-                    color: product.hasLocationAt(branch.id)
-                        ? kGreen
-                        : kMuted,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  hasLocation ? '📍 ${product.locationLabelAt(branch.id)}' : '📍 No location',
+                  softWrap: true,
+                  style: TextStyle(color: hasLocation ? kGreen : kMuted, fontSize: 11, height: 1.15, fontWeight: FontWeight.w800),
                 ),
               ],
             ),
           ),
-          Chip(
-            label: Text(
-              status,
-              style: TextStyle(
-                color: _stockStatusColor(status),
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            visualDensity: VisualDensity.compact,
-            side: BorderSide(color: _stockStatusColor(status)),
-          ),
-          const Spacer(),
           IconButton(
             tooltip: 'Remove 1 from ${branch.name} stock',
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            onPressed: soldHere && stock > 0
-                ? () => store.adjustStock(product, branch.id, -1)
-                : null,
-            icon: const Icon(Icons.remove_circle_outline, color: kGreen),
+            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+            onPressed: soldHere && stock > 0 ? () => store.adjustStock(product, branch.id, -1) : null,
+            icon: const Icon(Icons.remove_circle_outline, color: kGreen, size: 21),
           ),
-          SizedBox(
-            width: 38,
-            child: Text(
-              '$stock',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
-                color: kGreen,
-              ),
-            ),
-          ),
+          SizedBox(width: 30, child: Text('$stock', textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kGreen))),
           IconButton(
             tooltip: 'Add 1 to ${branch.name} stock',
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            onPressed: soldHere
-                ? () => store.adjustStock(product, branch.id, 1)
-                : null,
-            icon: const Icon(Icons.add_circle_outline, color: kGreen),
+            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+            onPressed: soldHere ? () => store.adjustStock(product, branch.id, 1) : null,
+            icon: const Icon(Icons.add_circle_outline, color: kGreen, size: 21),
           ),
           TextButton(
-            onPressed:
-                soldHere ? () => _setStockDialog(product, branch) : null,
+            onPressed: soldHere ? () => _setStockDialog(product, branch) : null,
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), minimumSize: const Size(36, 30), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
             child: const Text('Set'),
           ),
         ],
@@ -2266,229 +2240,181 @@ class _AdminShellState extends State<AdminShell> {
     });
     final movements = store.movementsFor(branchFilter).take(20).toList();
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: <Widget>[
-        const Text(
-          'Stock',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w900,
-            color: kGreen,
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Stock is kept per branch. Completing a pickup order deducts '
-          'stock automatically; cancelling it puts stock back.',
-          style: TextStyle(color: kMuted),
-        ),
-        const SizedBox(height: 12),
-        _branchFilterChips(),
-        const SizedBox(height: 12),
-        Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width >= 1120 ? 3 : (width >= 700 ? 2 : 1);
+        final cardWidth = (width - 24 - (columns - 1) * 10) / columns;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 18),
           children: <Widget>[
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ImportPage(store: store),
-                  ),
-                ),
-                icon: const Icon(Icons.receipt_long_outlined),
-                label: const Text('Import bill'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        ImportPage(store: store, initialMode: 1),
-                  ),
-                ),
-                icon: const Icon(Icons.qr_code_scanner),
-                label: const Text('Scan barcode'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => BarcodeLabelsPage(store: store),
-            ),
-          ),
-          icon: const Icon(Icons.label_outline),
-          label: const Text('Print barcode labels - selected / all'),
-        ),
-        const SizedBox(height: 10),
-        FilledButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => OperationsPage(store: store),
-            ),
-          ),
-          icon: const AdminColorIcon(
-            emoji: '🧭',
-            colors: <Color>[Color(0xFF5EEAD4), Color(0xFF0F766E)],
-            compact: true,
-          ),
-          label: Text(
-            'Operations - expiry, suppliers, PO, reorder, audit'
-            '${store.expiryAlertCountFor(branchFilter) > 0 ? ' (${store.expiryAlertCountFor(branchFilter)} expiry alerts)' : ''}',
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            _stockSummaryCard(
-              'Total units',
-              store.totalUnitsFor(branchFilter),
-              Icons.inventory_2,
-            ),
-            const SizedBox(width: 10),
-            _stockSummaryCard(
-              'Low stock',
-              store.lowStockCountFor(branchFilter),
-              Icons.warning_amber,
-            ),
-            const SizedBox(width: 10),
-            _stockSummaryCard(
-              'Out of stock',
-              store.outOfStockCountFor(branchFilter),
-              Icons.remove_shopping_cart_outlined,
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          onChanged: (value) => setState(() => stockSearch = value),
-          decoration: const InputDecoration(
-            hintText: 'Search stock, product, barcode or aisle/rack...',
-            prefixIcon: Icon(Icons.search, color: kGreen),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _categoryChipsRow(
-          stockCategory,
-          (value) => setState(() => stockCategory = value),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: <Widget>[
-            for (final filter in <String>['All', 'Low', 'Out'])
-              ChoiceChip(
-                label: Text(filter == 'All' ? 'All stock' : '$filter stock'),
-                selected: stockFilter == filter,
-                onSelected: (_) => setState(() => stockFilter = filter),
-              ),
-            for (final filter in <String>[
-              'All locations',
-              'Location set',
-              'No location',
-            ])
-              ChoiceChip(
-                label: Text(filter),
-                selected: stockLocationFilter == filter,
-                onSelected: (_) =>
-                    setState(() => stockLocationFilter = filter),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            const Text(
-              'Sort:',
-              style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
-            ),
-            for (final sort in <String>['Aisle', 'Name', 'Low stock'])
-              ChoiceChip(
-                label: Text(sort),
-                selected: stockSort == sort,
-                onSelected: (_) => setState(() => stockSort = sort),
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        if (visible.isEmpty)
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.check_circle, color: kGreen),
-              title: Text('No products in this stock view'),
-            ),
-          )
-        else
-          for (final product in visible)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            Row(
+              children: <Widget>[
+                const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          ProductThumb(product: product, size: 42),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  product.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    color: kInk,
-                                  ),
-                                ),
-                                Text(
-                                  '${product.category} - ${product.unit}',
-                                  style: const TextStyle(
-                                    color: kMuted,
-                                    fontSize: 12.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Print barcode label',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _openBarcodePrint(
-                              product,
-                              branchId: branchFilter == 'all'
-                                  ? null
-                                  : branchFilter,
-                            ),
-                            icon: const Icon(
-                              Icons.print_outlined,
-                              color: kGreen,
-                            ),
-                          ),
-                          Chip(
-                            label: Text('Total ${product.totalStock}'),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 16),
-                      for (final branch in kBranches)
-                        _branchStockRow(product, branch),
+                      Text('Stock', style: TextStyle(fontSize: 21, height: 1, fontWeight: FontWeight.w900, color: kGreen)),
+                      SizedBox(height: 3),
+                      Text('Branch stock, aisle/rack/shelf and quick adjustments.', style: TextStyle(color: kMuted, fontSize: 12)),
                     ],
                   ),
                 ),
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ImportPage(store: store, initialMode: 1))),
+                  icon: const Icon(Icons.qr_code_scanner, size: 18),
+                  label: const Text('Scan'),
+                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                _branchFilterChips(),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ImportPage(store: store))),
+                  icon: const Icon(Icons.receipt_long_outlined, size: 17),
+                  label: const Text('Import bill'),
+                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BarcodeLabelsPage(store: store))),
+                  icon: const Icon(Icons.label_outline, size: 17),
+                  label: const Text('Print labels'),
+                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OperationsPage(store: store))),
+                  icon: const AdminColorIcon(emoji: '🧭', colors: <Color>[Color(0xFF5EEAD4), Color(0xFF0F766E)], compact: true),
+                  label: Text('Operations${store.expiryAlertCountFor(branchFilter) > 0 ? ' (${store.expiryAlertCountFor(branchFilter)})' : ''}'),
+                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Row(
+              children: <Widget>[
+                _stockSummaryCard('Total units', store.totalUnitsFor(branchFilter), Icons.inventory_2),
+                const SizedBox(width: 8),
+                _stockSummaryCard('Low stock', store.lowStockCountFor(branchFilter), Icons.warning_amber),
+                const SizedBox(width: 8),
+                _stockSummaryCard('Out of stock', store.outOfStockCountFor(branchFilter), Icons.remove_shopping_cart_outlined),
+              ],
+            ),
+            const SizedBox(height: 9),
+            TextField(
+              onChanged: (value) => setState(() => stockSearch = value),
+              decoration: const InputDecoration(
+                hintText: 'Search product, barcode or aisle/rack...',
+                prefixIcon: Icon(Icons.search, color: kGreen),
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 11),
               ),
             ),
+            const SizedBox(height: 7),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  for (final name in <String>['All', ...store.allCategoryNames]) ...<Widget>[
+                    CategoryImageChip(
+                      category: name,
+                      emoji: store.categoryEmojiFor(name),
+                      label: store.categoryByName(name)?.isActive == false ? '$name (off)' : name,
+                      selected: stockCategory == name,
+                      onSelected: (_) => setState(() => stockCategory = name),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                for (final filter in <String>['All', 'Low', 'Out'])
+                  ChoiceChip(label: Text(filter == 'All' ? 'All stock' : '$filter stock'), selected: stockFilter == filter, onSelected: (_) => setState(() => stockFilter = filter), visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                for (final filter in <String>['All locations', 'Location set', 'No location'])
+                  ChoiceChip(label: Text(filter), selected: stockLocationFilter == filter, onSelected: (_) => setState(() => stockLocationFilter = filter), visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                const Text('Sort:', style: TextStyle(fontWeight: FontWeight.w900, color: kGreen)),
+                for (final sort in <String>['Aisle', 'Name', 'Low stock'])
+                  ChoiceChip(label: Text(sort), selected: stockSort == sort, onSelected: (_) => setState(() => stockSort = sort), visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (visible.isEmpty)
+              const Card(child: ListTile(leading: Icon(Icons.check_circle, color: kGreen), title: Text('No products in this stock view')))
+            else
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.start,
+                children: <Widget>[
+                  for (final product in visible)
+                    SizedBox(
+                      width: cardWidth,
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  ProductThumb(product: product, size: 56),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        Text(product.name, softWrap: true, style: const TextStyle(fontWeight: FontWeight.w900, color: kInk, fontSize: 14.5, height: 1.15)),
+                                        const SizedBox(height: 2),
+                                        Text('${product.category} · ${product.unit}', softWrap: true, style: const TextStyle(color: kMuted, fontSize: 11.5, height: 1.15)),
+                                      ],
+                                    ),
+                                  ),
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                        decoration: BoxDecoration(color: const Color(0xFFF3E8C8), borderRadius: BorderRadius.circular(999)),
+                                        child: Text('Total ${product.totalStock}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: kGreen)),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Print barcode label',
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints.tightFor(width: 32, height: 30),
+                                        onPressed: () => _openBarcodePrint(product, branchId: branchFilter == 'all' ? null : branchFilter),
+                                        icon: const Icon(Icons.print_outlined, color: kGreen, size: 20),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              for (final branch in kBranches)
+                                if (branchFilter == 'all' || branchFilter == branch.id)
+                                  _branchStockRow(product, branch),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 14),
         const SectionTitle(title: 'Recent stock movements'),
         if (movements.isEmpty)
           const Card(
@@ -2533,7 +2459,9 @@ class _AdminShellState extends State<AdminShell> {
                 ),
               ),
             ),
-      ],
+          ],
+        );
+      },
     );
   }
 
