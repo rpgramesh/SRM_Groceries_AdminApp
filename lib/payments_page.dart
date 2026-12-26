@@ -478,7 +478,7 @@ class _AdminPaymentsPageState extends State<AdminPaymentsPage> {
         ),
         const SizedBox(height: 10),
         if (txs.isEmpty)
-          const Card(
+          Card(
             child: ListTile(
               leading: Icon(Icons.receipt_long_outlined, color: kGold),
               title: Text(
