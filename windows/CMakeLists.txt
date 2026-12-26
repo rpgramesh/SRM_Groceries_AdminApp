@@ -10,6 +10,10 @@ set(BINARY_NAME "kisaan_foods_admin")
 # versions of CMake.
 cmake_policy(VERSION 3.14...3.25)
 
+# firebase_cpp_sdk_windows declares cmake_minimum_required below 3.5,
+# which CMake 4 removed. Allow configuring it anyway (Windows POS build).
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "" FORCE)
+
 # Define build configuration option.
 get_property(IS_MULTICONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(IS_MULTICONFIG)
