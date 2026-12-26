@@ -72,6 +72,11 @@ class _AdminShellState extends State<AdminShell> {
   final AdminStore store = AdminStore();
   int tab = 0;
   String orderFilter = 'All';
+  String orderSearch = '';
+  final TextEditingController orderSearchController = TextEditingController();
+  String? selectedOrderId;
+  bool mobileOrderDetail = false;
+  final Map<String, Set<String>> pickedOrderItems = <String, Set<String>>{};
   String branchFilter = 'all';
   String settingsBranchId = kDefaultBranchId;
   String productSearch = '';
@@ -95,9 +100,19 @@ class _AdminShellState extends State<AdminShell> {
     super.initState();
     SharedPreferences.getInstance().then((prefs) {
       final saved = prefs.getInt('kisaan_admin_tab') ?? 0;
-      if (mounted && saved >= 0 && saved <= 8 && saved != tab) {
-        setState(() => tab = saved);
-      }
+      final picked = prefs.getStringList('kisaan_admin_picked_order_items') ??
+          const <String>[];
+      if (!mounted) return;
+      setState(() {
+        if (saved >= 0 && saved <= 8) tab = saved;
+        for (final entry in picked) {
+          final split = entry.indexOf('|');
+          if (split <= 0 || split == entry.length - 1) continue;
+          pickedOrderItems
+              .putIfAbsent(entry.substring(0, split), () => <String>{})
+              .add(entry.substring(split + 1));
+        }
+      });
     }, onError: (Object _) {});
   }
 
@@ -155,6 +170,7 @@ class _AdminShellState extends State<AdminShell> {
 
   @override
   void dispose() {
+    orderSearchController.dispose();
     loyaltyScrollController.dispose();
     store.dispose();
     super.dispose();
@@ -771,6 +787,691 @@ class _AdminShellState extends State<AdminShell> {
         : '📍 $label';
   }
 
+  String _orderStatusLabel(String status) {
+    switch (status) {
+      case 'new':
+        return 'New';
+      case 'packing':
+        return 'Packing';
+      case 'ready':
+        return 'Ready';
+      case 'completed':
+        return 'Completed';
+      case 'cancelled':
+        return 'Cancelled';
+      default:
+        return status;
+    }
+  }
+
+  Color _orderStatusBackground(String status) {
+    switch (status) {
+      case 'new':
+        return const Color(0xFFDBEAFE);
+      case 'packing':
+        return const Color(0xFFFFE4C7);
+      case 'ready':
+        return kGreen;
+      case 'completed':
+        return const Color(0xFFDDF3E4);
+      case 'cancelled':
+        return const Color(0xFFFCE4E4);
+      default:
+        return const Color(0xFFF3E8C8);
+    }
+  }
+
+  Color _orderStatusForeground(String status) {
+    switch (status) {
+      case 'new':
+        return const Color(0xFF1D4ED8);
+      case 'packing':
+        return const Color(0xFF9A3412);
+      case 'ready':
+        return Colors.white;
+      case 'completed':
+        return const Color(0xFF166534);
+      case 'cancelled':
+        return const Color(0xFF991B1B);
+      default:
+        return kGreen;
+    }
+  }
+
+  Widget _orderStatusPill(String status) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: _orderStatusBackground(status),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        _orderStatusLabel(status),
+        style: TextStyle(
+          color: _orderStatusForeground(status),
+          fontSize: 12,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+
+  String _pickedItemKey(OrderItem item, int index) =>
+      '$index|${item.productId}|${item.name}|${item.unit}';
+
+  int _pickedCount(ShopOrder order) {
+    final picked = pickedOrderItems[order.id] ?? const <String>{};
+    final items = _pickingItems(order);
+    var count = 0;
+    for (var i = 0; i < items.length; i++) {
+      if (picked.contains(_pickedItemKey(items[i], i))) count++;
+    }
+    return count;
+  }
+
+  void _togglePickedItem(ShopOrder order, OrderItem item, int index) {
+    final key = _pickedItemKey(item, index);
+    setState(() {
+      final picked = pickedOrderItems.putIfAbsent(order.id, () => <String>{});
+      if (!picked.remove(key)) picked.add(key);
+      if (picked.isEmpty) pickedOrderItems.remove(order.id);
+    });
+    SharedPreferences.getInstance().then((prefs) {
+      final entries = <String>[
+        for (final entry in pickedOrderItems.entries)
+          for (final itemKey in entry.value) '${entry.key}|$itemKey',
+      ];
+      return prefs.setStringList('kisaan_admin_picked_order_items', entries);
+    }).catchError((Object _) => false);
+  }
+
+  bool _orderMatchesSearch(ShopOrder order) {
+    final query = orderSearch.trim().toLowerCase();
+    if (query.isEmpty) return true;
+    final digits = query.replaceAll(RegExp(r'[^0-9]'), '');
+    final phoneDigits = order.customerPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    return order.pickupCode.toLowerCase().contains(query) ||
+        order.id.toLowerCase().contains(query) ||
+        order.customerName.toLowerCase().contains(query) ||
+        order.customerPhone.toLowerCase().contains(query) ||
+        (digits.length >= 3 && phoneDigits.contains(digits)) ||
+        order.branchName.toLowerCase().contains(query) ||
+        order.status.toLowerCase().contains(query) ||
+        order.paymentMethod.toLowerCase().contains(query) ||
+        order.items.any(
+          (item) => item.name.toLowerCase().contains(query),
+        );
+  }
+
+  Future<void> _confirmOrderAction(
+    ShopOrder order,
+    String status,
+    String title,
+    String message,
+    String confirmLabel,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Keep order'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await store.setOrderStatus(order, status);
+  }
+
+  Widget _orderListCard(ShopOrder order, bool selected, bool mobile) {
+    final substitution =
+        substitutionPreferenceLabel(order.substitutionPreference);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      color: selected ? const Color(0xFFF2F7F2) : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected ? kGreen : const Color(0xFFE3D5B8),
+          width: selected ? 1.8 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: () => setState(() {
+          selectedOrderId = order.id;
+          if (mobile) mobileOrderDetail = true;
+        }),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '${order.pickupCode}  ${order.customerName.toUpperCase()}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kGreen,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _orderStatusPill(order.status),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '${order.branchName} · ${order.pickupTime}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: kMuted, fontSize: 12.5),
+                    ),
+                  ),
+                  Text(
+                    money(order.total),
+                    style: const TextStyle(
+                      color: kGreen,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '${order.itemCount} items · ${order.paymentMethod}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: kMuted, fontSize: 12.5),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Sub: $substitution',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: kMuted,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              if (order.items.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 8),
+                LinearProgressIndicator(
+                  value: _pickedCount(order) / order.items.length,
+                  minHeight: 5,
+                  borderRadius: BorderRadius.circular(999),
+                  backgroundColor: const Color(0xFFEDE4CF),
+                  color: kGreen,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${_pickedCount(order)} / ${order.items.length} picked',
+                  style: const TextStyle(
+                    color: kMuted,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _orderInfoCard({
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1EFE7),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title,
+            style: const TextStyle(
+              color: kMuted,
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _orderDetail(ShopOrder order, {required bool mobile}) {
+    final items = _pickingItems(order);
+    final picked = _pickedCount(order);
+    final finished =
+        order.status == 'completed' || order.status == 'cancelled';
+    final substitution =
+        substitutionPreferenceLabel(order.substitutionPreference);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        if (mobile) ...<Widget>[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => mobileOrderDetail = false),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Back to orders'),
+            ),
+          ),
+          const SizedBox(height: 4),
+        ],
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      '${order.pickupCode}  ·  ${order.customerName.toUpperCase()}',
+                      style: const TextStyle(
+                        color: kGreen,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    _orderStatusPill(order.status),
+                    if (order.status == 'completed')
+                      FilledButton.icon(
+                        onPressed: () => _confirmOrderAction(
+                          order,
+                          'ready',
+                          'Reopen order?',
+                          'Order ${order.pickupCode} will move back to Ready. Stock and loyalty stay as already applied, so completing it again will not deduct or credit twice.',
+                          'Reopen order',
+                        ),
+                        icon: const Icon(Icons.restart_alt, size: 18),
+                        label: const Text('Reopen order'),
+                      )
+                    else if (!finished)
+                      FilledButton.icon(
+                        onPressed: () => store.setOrderStatus(
+                          order,
+                          _nextStatus(order.status),
+                        ),
+                        icon: const Icon(Icons.arrow_forward, size: 18),
+                        label: Text(_nextLabel(order.status)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Placed ${DateFormat('d MMM, h:mm a').format(order.createdAt)} · ${order.paymentMethod} (${order.paymentStatusLabel})',
+                  style: const TextStyle(color: kMuted),
+                ),
+                const Divider(height: 28),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final pickup = _orderInfoCard(
+                      title: 'Pickup & Branch',
+                      children: <Widget>[
+                        Text(
+                          '${order.branchName} pickup',
+                          style: const TextStyle(
+                            color: kGreen,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          order.pickupTime,
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          order.branchAddress,
+                          style: const TextStyle(color: kMuted, fontSize: 12.5),
+                        ),
+                      ],
+                    );
+                    final customer = _orderInfoCard(
+                      title: 'Customer & Substitution',
+                      children: <Widget>[
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: <Widget>[
+                            Text(
+                              order.customerPhone.isEmpty
+                                  ? 'Phone not provided'
+                                  : order.customerPhone,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFCE4E4),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Sub: $substitution',
+                                style: const TextStyle(
+                                  color: Color(0xFF991B1B),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        _customerContactActions(order),
+                      ],
+                    );
+                    if (constraints.maxWidth < 680) {
+                      return Column(
+                        children: <Widget>[
+                          pickup,
+                          const SizedBox(height: 12),
+                          customer,
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(child: pickup),
+                        const SizedBox(width: 12),
+                        Expanded(child: customer),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 20),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    const Text(
+                      'Picking list',
+                      style: TextStyle(
+                        color: kGreen,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const Text(
+                      'Sorted by aisle / rack / shelf',
+                      style: TextStyle(color: kMuted, fontSize: 12.5),
+                    ),
+                    Text(
+                      '$picked / ${items.length} picked',
+                      style: const TextStyle(
+                        color: kGreen,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (items.isNotEmpty)
+                  LinearProgressIndicator(
+                    value: picked / items.length,
+                    minHeight: 7,
+                    borderRadius: BorderRadius.circular(999),
+                    backgroundColor: const Color(0xFFEDE4CF),
+                    color: kGreen,
+                  ),
+                const SizedBox(height: 12),
+                if (items.isEmpty)
+                  const Text(
+                    'No items on this order.',
+                    style: TextStyle(color: kMuted, fontWeight: FontWeight.w700),
+                  )
+                else
+                  for (var i = 0; i < items.length; i++) ...<Widget>[
+                    Builder(
+                      builder: (context) {
+                        final item = items[i];
+                        final isPicked = (pickedOrderItems[order.id] ??
+                                const <String>{})
+                            .contains(_pickedItemKey(item, i));
+                        final location = _orderItemLocation(order, item);
+                        final locationMissing = location.contains('No aisle');
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: isPicked
+                                ? const Color(0xFFEFF6EF)
+                                : const Color(0xFFFAF7EF),
+                            border: Border.all(
+                              color: const Color(0xFFE3D5B8),
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: CheckboxListTile(
+                            value: isPicked,
+                            onChanged: (_) =>
+                                _togglePickedItem(order, item, i),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            secondary: OrderItemThumb(item: item, size: 42),
+                            title: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    '${item.qty} x ${item.name}${item.unit.isEmpty ? '' : ' (${item.unit})'}',
+                                    style: TextStyle(
+                                      color: kGreen,
+                                      fontWeight: FontWeight.w900,
+                                      decoration: isPicked
+                                          ? TextDecoration.lineThrough
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  money(item.lineTotal),
+                                  style: const TextStyle(
+                                    color: kGreen,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: Text(
+                              location,
+                              style: TextStyle(
+                                color: locationMissing
+                                    ? const Color(0xFFB45309)
+                                    : kGreen,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                const Divider(height: 28),
+                _orderTotalRow('Items subtotal', money(order.itemsSubtotal)),
+                if (order.promoDiscount > 0)
+                  _orderTotalRow(
+                    'Promo ${order.promoCode ?? ''}',
+                    '-${money(order.promoDiscount)}',
+                  ),
+                if (order.giftCardAmount > 0)
+                  _orderTotalRow(
+                    'Gift card ${order.giftCardCode ?? ''}',
+                    '-${money(order.giftCardAmount)}',
+                  ),
+                if (order.loyaltyDiscount > 0)
+                  _orderTotalRow(
+                    'Loyalty discount',
+                    '-${money(order.loyaltyDiscount)}',
+                  ),
+                if (order.loyaltyPointsRedeemed > 0 ||
+                    order.loyaltyPointsEarned > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Loyalty ${order.memberId ?? ''}: '
+                      '${order.loyaltyPointsRedeemed} redeemed '
+                      '(-${money(order.loyaltyDiscount)})'
+                      '${order.loyaltyRedeemRestored ? ' restored' : ''}'
+                      ' · ${order.loyaltyPointsEarned} to earn'
+                      '${order.loyaltyEarnApplied && !order.loyaltyEarnReversed ? ' (earned)' : ''}'
+                      '${order.loyaltyEarnReversed ? ' (reversed)' : ''}',
+                      style: const TextStyle(
+                        color: kGreen,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    order.stockDeducted
+                        ? 'Stock deducted from branch'
+                        : 'Stock not deducted yet',
+                    style: TextStyle(
+                      color: order.stockDeducted ? kGreen : kMuted,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    if (order.status != 'cancelled')
+                      OutlinedButton.icon(
+                        onPressed: () => _confirmOrderAction(
+                          order,
+                          'cancelled',
+                          order.status == 'completed'
+                              ? 'Cancel and restock?'
+                              : 'Cancel order?',
+                          order.status == 'completed'
+                              ? 'Order ${order.pickupCode} will be cancelled, deducted stock restocked, and loyalty/gift/promo restored once where applicable.'
+                              : 'Order ${order.pickupCode} will be cancelled and loyalty/gift/promo restored once where applicable.',
+                          order.status == 'completed'
+                              ? 'Cancel + restock'
+                              : 'Cancel order',
+                        ),
+                        icon: const Icon(Icons.cancel_outlined, size: 18),
+                        label: Text(
+                          order.status == 'completed'
+                              ? 'Cancel + restock'
+                              : 'Cancel order',
+                        ),
+                      ),
+                    if (order.status == 'completed')
+                      FilledButton.icon(
+                        onPressed: () => _confirmOrderAction(
+                          order,
+                          'ready',
+                          'Reopen order?',
+                          'Order ${order.pickupCode} will move back to Ready. Stock and loyalty stay as already applied, so completing it again will not deduct or credit twice.',
+                          'Reopen order',
+                        ),
+                        icon: const Icon(Icons.restart_alt, size: 18),
+                        label: const Text('Reopen order'),
+                      )
+                    else if (!finished)
+                      FilledButton.icon(
+                        onPressed: () => store.setOrderStatus(
+                          order,
+                          _nextStatus(order.status),
+                        ),
+                        icon: const Icon(Icons.arrow_forward, size: 18),
+                        label: Text(_nextLabel(order.status)),
+                      ),
+                    Text(
+                      'Order total  ${money(order.total)}',
+                      style: const TextStyle(
+                        color: kGreen,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _orderTotalRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(label, style: const TextStyle(color: kMuted)),
+          ),
+          Text(
+            value,
+            style: const TextStyle(color: kGreen, fontWeight: FontWeight.w800),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _ordersPage() {
     const filters = <String>[
       'All',
@@ -780,219 +1481,191 @@ class _AdminShellState extends State<AdminShell> {
       'completed',
       'cancelled',
     ];
-    final visible = store.orders
+    final branchOrders = store.orders
         .where(
           (order) =>
               (branchFilter == 'all' || order.branchId == branchFilter) &&
-              (orderFilter == 'All' || order.status == orderFilter),
+              _orderMatchesSearch(order),
         )
         .toList();
-    return Column(
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: _branchFilterChips(),
-          ),
-        ),
-        SizedBox(
-          height: 52,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            scrollDirection: Axis.horizontal,
-            itemCount: filters.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final filter = filters[index];
-              return ChoiceChip(
-                label: Text(filter),
-                selected: orderFilter == filter,
-                onSelected: (_) => setState(() => orderFilter = filter),
+    final visible = branchOrders
+        .where(
+          (order) => orderFilter == 'All' || order.status == orderFilter,
+        )
+        .toList();
+    ShopOrder? selected;
+    for (final order in visible) {
+      if (order.id == selectedOrderId) selected = order;
+    }
+    selected ??= visible.isEmpty ? null : visible.first;
+    ShopOrder? mobileSelected;
+    for (final order in store.orders) {
+      if (order.id == selectedOrderId) mobileSelected = order;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final desktop = constraints.maxWidth >= 900;
+        if (!desktop && mobileOrderDetail && mobileSelected != null) {
+          return _orderDetail(mobileSelected, mobile: true);
+        }
+        final list = visible.isEmpty
+            ? const EmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'No orders here',
+                message:
+                    'Try another branch, status or search. Pickup orders from the Customer app appear here.',
+              )
+            : ListView.separated(
+                padding: EdgeInsets.fromLTRB(
+                  desktop ? 0 : 16,
+                  4,
+                  desktop ? 4 : 16,
+                  16,
+                ),
+                itemCount: visible.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final order = visible[index];
+                  return _orderListCard(
+                    order,
+                    selected?.id == order.id,
+                    !desktop,
+                  );
+                },
               );
-            },
-          ),
-        ),
-        Expanded(
-          child: visible.isEmpty
-              ? const EmptyState(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'No orders here',
-                  message: 'Pickup orders from the Customer app appear here.',
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: visible.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final order = visible[index];
-                    final finished =
-                        order.status == 'completed' ||
-                            order.status == 'cancelled';
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Expanded(
-                                  child: Text(
-                                    '${order.pickupCode} - ${order.customerName}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      color: kGreen,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                ),
-                                Chip(
-                                  label: Text(order.status),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${order.branchName} pickup - ${order.branchAddress}',
-                              style: const TextStyle(
-                                color: kGreen,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            Text(
-                              '${order.customerPhone} - Pickup ${order.pickupTime}',
-                              style: const TextStyle(color: kMuted),
-                            ),
-                            Text(
-                              'Substitution: ${substitutionPreferenceLabel(order.substitutionPreference)}',
-                              style: const TextStyle(
-                                  color: kMuted, fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(height: 8),
-                            _customerContactActions(order),
-                            Text(
-                              'Placed ${DateFormat('d MMM h:mm a').format(order.createdAt)} - ${order.paymentMethod} - ${order.paymentStatusLabel}',
-                              style: const TextStyle(color: kMuted),
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Picking list - sorted by aisle / rack / shelf',
-                              style: TextStyle(
-                                color: kGreen,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            for (final item in _pickingItems(order))
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    OrderItemThumb(item: item, size: 32),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: <Widget>[
-                                          Text(
-                                            '${item.qty} x ${item.name} (${item.unit}) - ${money(item.lineTotal)}',
-                                          ),
-                                          Text(
-                                            _orderItemLocation(order, item),
-                                            style: const TextStyle(
-                                              color: kGreen,
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            if (order.loyaltyPointsRedeemed > 0 ||
-                                order.loyaltyPointsEarned > 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Text(
-                                  'Loyalty ${order.memberId ?? ''}: '
-                                  '${order.loyaltyPointsRedeemed} redeemed '
-                                  '(-${money(order.loyaltyDiscount)})'
-                                  '${order.loyaltyRedeemRestored ? ' restored' : ''}'
-                                  ' - ${order.loyaltyPointsEarned} to earn'
-                                  '${order.loyaltyEarnApplied && !order.loyaltyEarnReversed ? ' (earned)' : ''}'
-                                  '${order.loyaltyEarnReversed ? ' (reversed)' : ''}',
-                                  style: const TextStyle(
-                                    color: kGreen,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12.5,
-                                  ),
-                                ),
-                              ),
-                            if (order.stockDeducted)
-                              const Padding(
-                                padding: EdgeInsets.only(top: 6),
-                                child: Text(
-                                  'Stock deducted from branch',
-                                  style: TextStyle(
-                                    color: kGold,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12.5,
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: <Widget>[
-                                Expanded(
-                                  child: Text(
-                                    'Total ${money(order.total)}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      color: kGreen,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                ),
-                                if (order.status == 'completed')
-                                  TextButton(
-                                    onPressed: () =>
-                                        store.setOrderStatus(order, 'cancelled'),
-                                    child: const Text('Cancel + restock'),
-                                  ),
-                                if (!finished) ...<Widget>[
-                                  TextButton(
-                                    onPressed: () =>
-                                        store.setOrderStatus(order, 'cancelled'),
-                                    child: const Text('Cancel'),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  FilledButton(
-                                    onPressed: () => store.setOrderStatus(
-                                      order,
-                                      _nextStatus(order.status),
-                                    ),
-                                    child: Text(_nextLabel(order.status)),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'Orders & Fulfilment',
+                        style: TextStyle(
+                          color: kGreen,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
-                    );
-                  },
+                      Text(
+                        'Pick incoming orders by aisle/rack and confirm pickups across branches.',
+                        style: TextStyle(color: kMuted, fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                  _branchFilterChips(),
+                ],
+              ),
+            ),
+            SizedBox(
+              height: 52,
+              child: ListView.separated(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                scrollDirection: Axis.horizontal,
+                itemCount: filters.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final filter = filters[index];
+                  final count = filter == 'All'
+                      ? branchOrders.length
+                      : branchOrders
+                          .where((order) => order.status == filter)
+                          .length;
+                  return ChoiceChip(
+                    label: Text(
+                      '${filter == 'All' ? 'All' : _orderStatusLabel(filter)}  $count',
+                    ),
+                    selected: orderFilter == filter,
+                    onSelected: (_) => setState(() {
+                      orderFilter = filter;
+                      mobileOrderDetail = false;
+                    }),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, desktop ? 16 : 16, 8),
+              child: SizedBox(
+                width: desktop ? 390 : double.infinity,
+                child: TextField(
+                  controller: orderSearchController,
+                  onChanged: (value) => setState(() {
+                    orderSearch = value;
+                    mobileOrderDetail = false;
+                  }),
+                  decoration: InputDecoration(
+                    hintText: 'Search order ID, phone, or item...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: orderSearch.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              orderSearchController.clear();
+                              setState(() {
+                                orderSearch = '';
+                                mobileOrderDetail = false;
+                              });
+                            },
+                            icon: const Icon(Icons.clear),
+                          ),
+                    isDense: true,
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide:
+                          const BorderSide(color: Color(0xFFE3D5B8)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide:
+                          const BorderSide(color: Color(0xFFE3D5B8)),
+                    ),
+                  ),
                 ),
-        ),
-      ],
+              ),
+            ),
+            Expanded(
+              child: desktop
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          SizedBox(width: 390, child: list),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: selected == null
+                                ? const EmptyState(
+                                    icon: Icons.receipt_long_outlined,
+                                    title: 'Select an order',
+                                    message:
+                                        'Order picking details will appear here.',
+                                  )
+                                : _orderDetail(selected, mobile: false),
+                          ),
+                        ],
+                      ),
+                    )
+                  : list,
+            ),
+          ],
+        );
+      },
     );
   }
-
 
   String _phoneDigits(String phone) =>
       phone.replaceAll(RegExp(r'[^0-9+]'), '');
