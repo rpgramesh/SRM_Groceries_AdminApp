@@ -81,6 +81,9 @@ class _AdminShellState extends State<AdminShell> {
   String stockSort = 'Aisle';
   String loyaltySearch = '';
   String loyaltyDetail = 'members';
+  final ScrollController loyaltyScrollController = ScrollController();
+  final GlobalKey loyaltyMembersKey = GlobalKey();
+  final GlobalKey loyaltyHistoryKey = GlobalKey();
   String paymentsDetail = 'all';
   int paymentsRequest = 0;
   String productCategory = 'All';
@@ -117,8 +120,42 @@ class _AdminShellState extends State<AdminShell> {
     _selectTab(index, fromDashboard: true);
   }
 
+  List<LoyaltyAccount> get _branchLoyaltyAccounts => store.loyaltyAccounts
+      .where(
+        (account) =>
+            branchFilter == 'all' || account.homeBranchId == branchFilter,
+      )
+      .toList();
+
+  int get _branchLoyaltyPointsOutstanding => _branchLoyaltyAccounts.fold(
+        0,
+        (sum, account) => sum + account.pointsBalance,
+      );
+
+  void _scrollToLoyaltyDetail() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final key = loyaltyDetail == 'earn' || loyaltyDetail == 'redeem'
+          ? loyaltyHistoryKey
+          : loyaltyMembersKey;
+      final targetContext = key.currentContext;
+      if (targetContext == null) return;
+      Scrollable.ensureVisible(
+        targetContext,
+        alignment: 0.04,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  void _openLoyaltyDetail(String detail) {
+    setState(() => loyaltyDetail = detail);
+    _scrollToLoyaltyDetail();
+  }
+
   @override
   void dispose() {
+    loyaltyScrollController.dispose();
     store.dispose();
     super.dispose();
   }
@@ -376,6 +413,7 @@ class _AdminShellState extends State<AdminShell> {
     String value,
     IconData icon, {
     VoidCallback? onTap,
+    bool selected = false,
   }) {
     final content = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -420,6 +458,13 @@ class _AdminShellState extends State<AdminShell> {
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
+      color: selected ? const Color(0xFFEAF3EC) : null,
+      shape: selected
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: kGreen, width: 1.6),
+            )
+          : null,
       child: onTap == null
           ? content
           : Semantics(
@@ -529,12 +574,15 @@ class _AdminShellState extends State<AdminShell> {
                 ),
                 _statCard(
                   'Loyalty members',
-                  '${store.loyaltyAccounts.length}',
+                  '${_branchLoyaltyAccounts.length}',
                   Icons.card_membership,
-                  onTap: () => _openDashboardDetail(6, () {
-                    loyaltyDetail = 'members';
-                    loyaltySearch = '';
-                  }),
+                  onTap: () {
+                    _openDashboardDetail(6, () {
+                      loyaltyDetail = 'members';
+                      loyaltySearch = '';
+                    });
+                    _scrollToLoyaltyDetail();
+                  },
                 ),
                 _statCard(
                   'POS sales today',
@@ -559,12 +607,15 @@ class _AdminShellState extends State<AdminShell> {
                 ),
                 _statCard(
                   'Points outstanding',
-                  '${store.loyaltyPointsOutstanding}',
+                  '${_branchLoyaltyPointsOutstanding}',
                   Icons.stars,
-                  onTap: () => _openDashboardDetail(6, () {
-                    loyaltyDetail = 'points';
-                    loyaltySearch = '';
-                  }),
+                  onTap: () {
+                    _openDashboardDetail(6, () {
+                      loyaltyDetail = 'points';
+                      loyaltySearch = '';
+                    });
+                    _scrollToLoyaltyDetail();
+                  },
                 ),
               ],
             );
@@ -3659,7 +3710,7 @@ class _AdminShellState extends State<AdminShell> {
 
   Widget _loyaltyPage() {
     final query = loyaltySearch.trim().toLowerCase();
-    final members = store.loyaltyAccounts.where((account) {
+    final members = _branchLoyaltyAccounts.where((account) {
       if (query.isEmpty) return true;
       return account.name.toLowerCase().contains(query) ||
           account.memberId.toLowerCase().contains(query) ||
@@ -3673,15 +3724,49 @@ class _AdminShellState extends State<AdminShell> {
       }
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
-    final transactions = store.loyaltyTransactionsFor(branchFilter);
+    final transactions = store
+        .loyaltyTransactionsFor(branchFilter)
+        .where((tx) {
+          if (loyaltyDetail == 'earn' && tx.type != 'earn') return false;
+          if (loyaltyDetail == 'redeem' && tx.type != 'redeem') {
+            return false;
+          }
+          if (query.isEmpty) return true;
+          return tx.memberId.toLowerCase().contains(query) ||
+              tx.typeLabel.toLowerCase().contains(query) ||
+              tx.reason.toLowerCase().contains(query) ||
+              tx.branchName.toLowerCase().contains(query) ||
+              (tx.orderId ?? '').toLowerCase().contains(query);
+        })
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final branchLabel =
+        branchFilter == 'all' ? 'both branches' : branchById(branchFilter).name;
+    final detailTitle = switch (loyaltyDetail) {
+      'points' => 'Points outstanding detail',
+      'earn' => 'Points earned detail',
+      'redeem' => 'Points redeemed detail',
+      _ => 'Loyalty members',
+    };
+    final detailSubtitle = switch (loyaltyDetail) {
+      'points' =>
+        'Highest member balances first for $branchLabel. '
+            'Points history follows the same branch filter.',
+      'earn' =>
+        'Earned-points transactions for $branchLabel, newest first.',
+      'redeem' =>
+        'Redeemed-points transactions for $branchLabel, newest first.',
+      _ =>
+        'Members for $branchLabel. Members earn on completed pickup '
+            'orders and redeem at cart/checkout.',
+    };
     return ListView(
+      controller: loyaltyScrollController,
       padding: const EdgeInsets.all(16),
       children: <Widget>[
         Text(
-          loyaltyDetail == 'points'
-              ? 'Points outstanding detail'
-              : 'Loyalty members',
-          style: TextStyle(
+          detailTitle,
+          style: const TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w900,
             color: kGreen,
@@ -3689,11 +3774,7 @@ class _AdminShellState extends State<AdminShell> {
         ),
         const SizedBox(height: 4),
         Text(
-          loyaltyDetail == 'points'
-              ? 'Highest member balances first. Points history follows '
-                  'the selected branch filter.'
-              : 'Members earn on completed pickup orders and redeem at '
-                  'cart/checkout. Sample members are labelled SAMPLE.',
+          detailSubtitle,
           style: const TextStyle(color: kMuted),
         ),
         const SizedBox(height: 12),
@@ -3703,16 +3784,17 @@ class _AdminShellState extends State<AdminShell> {
           spacing: 8,
           runSpacing: 8,
           children: <Widget>[
-            ChoiceChip(
-              label: const Text('Members'),
-              selected: loyaltyDetail == 'members',
-              onSelected: (_) => setState(() => loyaltyDetail = 'members'),
-            ),
-            ChoiceChip(
-              label: const Text('Points outstanding'),
-              selected: loyaltyDetail == 'points',
-              onSelected: (_) => setState(() => loyaltyDetail = 'points'),
-            ),
+            for (final option in const <(String, String)>[
+              ('members', 'Members'),
+              ('points', 'Points outstanding'),
+              ('earn', 'Points earned'),
+              ('redeem', 'Points redeemed'),
+            ])
+              ChoiceChip(
+                label: Text(option.$2),
+                selected: loyaltyDetail == option.$1,
+                onSelected: (_) => _openLoyaltyDetail(option.$1),
+              ),
           ],
         ),
         const SizedBox(height: 14),
@@ -3726,47 +3808,108 @@ class _AdminShellState extends State<AdminShell> {
           children: <Widget>[
             _statCard(
               'Members',
-              '${store.loyaltyAccounts.length}',
+              '${_branchLoyaltyAccounts.length}',
               Icons.card_membership,
-              onTap: () => setState(() => loyaltyDetail = 'members'),
+              selected: loyaltyDetail == 'members',
+              onTap: () => _openLoyaltyDetail('members'),
             ),
             _statCard(
               'Points outstanding',
-              '${store.loyaltyPointsOutstanding}',
+              '${_branchLoyaltyPointsOutstanding}',
               Icons.stars,
-              onTap: () => setState(() => loyaltyDetail = 'points'),
+              selected: loyaltyDetail == 'points',
+              onTap: () => _openLoyaltyDetail('points'),
             ),
             _statCard(
               'Points earned (${branchFilter == 'all' ? 'both branches' : branchById(branchFilter).name})',
               '${store.loyaltyPointsForBranch(branchFilter, 'earn')}',
               Icons.trending_up,
+              selected: loyaltyDetail == 'earn',
+              onTap: () => _openLoyaltyDetail('earn'),
             ),
             _statCard(
               'Points redeemed (${branchFilter == 'all' ? 'both branches' : branchById(branchFilter).name})',
               '${store.loyaltyPointsForBranch(branchFilter, 'redeem')}',
               Icons.local_offer,
+              selected: loyaltyDetail == 'redeem',
+              onTap: () => _openLoyaltyDetail('redeem'),
             ),
           ],
         ),
         const SizedBox(height: 4),
-        SectionTitle(
-          title: loyaltyDetail == 'points'
-              ? 'Members by points balance'
-              : 'Members',
-        ),
+        const SizedBox(height: 4),
+        const SizedBox(height: 8),
         TextField(
           onChanged: (value) => setState(() => loyaltySearch = value),
-          decoration: const InputDecoration(
-            hintText: 'Search name, member ID, phone or email...',
-            prefixIcon: Icon(Icons.search, color: kGreen),
+          decoration: InputDecoration(
+            hintText: loyaltyDetail == 'earn' || loyaltyDetail == 'redeem'
+                ? 'Search member ID, reason, branch or order...'
+                : 'Search name, member ID, phone or email...',
+            prefixIcon: const Icon(Icons.search, color: kGreen),
+            isDense: true,
           ),
+        ),
+        if (loyaltyDetail == 'earn' || loyaltyDetail == 'redeem') ...<Widget>[
+        SectionTitle(
+          key: loyaltyHistoryKey,
+          title: loyaltyDetail == 'earn'
+              ? 'Earned points transactions - $branchLabel (${transactions.length})'
+              : loyaltyDetail == 'redeem'
+                  ? 'Redeemed points transactions - $branchLabel (${transactions.length})'
+                  : 'Recent points history - $branchLabel',
+        ),
+        if (transactions.isEmpty)
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.history, color: kGold),
+              title: Text(
+                loyaltyDetail == 'earn'
+                    ? 'No earned-points transactions for $branchLabel'
+                    : loyaltyDetail == 'redeem'
+                        ? 'No redeemed-points transactions for $branchLabel'
+                        : 'No points history for $branchLabel',
+              ),
+            ),
+          )
+        else
+          for (final tx in transactions.take(loyaltyDetail == 'earn' || loyaltyDetail == 'redeem' ? 100 : 30))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  leading: Icon(
+                    tx.points >= 0 ? Icons.add_circle : Icons.remove_circle,
+                    color: tx.points >= 0
+                        ? kGreen
+                        : const Color(0xFFB3261E),
+                  ),
+                  title: Text(
+                    '${tx.typeLabel} ${tx.points > 0 ? '+' : ''}'
+                    '${tx.points} - ${tx.memberId} - ${tx.branchName}',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(
+                    '${tx.reason}\n'
+                    '${DateFormat('d MMM yyyy h:mm a').format(tx.createdAt)}'
+                    ' - Balance ${tx.balanceAfter}'
+                    '${tx.isSample ? ' - sample' : ''}',
+                  ),
+                  isThreeLine: true,
+                ),
+              ),
+            ),
+        SectionTitle(
+          key: loyaltyMembersKey,
+          title: loyaltyDetail == 'points'
+              ? 'Members by points balance - $branchLabel'
+              : 'Members - $branchLabel (${members.length})',
         ),
         const SizedBox(height: 12),
         if (members.isEmpty)
-          const Card(
+          Card(
             child: ListTile(
               leading: Icon(Icons.card_membership, color: kGold),
-              title: Text('No loyalty members found'),
+              title: Text('No loyalty members found for $branchLabel'),
               subtitle: Text(
                 'Members appear after customer sign-in, or add sample '
                 'data from Dashboard to check this page.',
@@ -3822,16 +3965,97 @@ class _AdminShellState extends State<AdminShell> {
                 ),
               ),
             ),
-        const SectionTitle(title: 'Recent points history'),
-        if (transactions.isEmpty)
-          const Card(
+        ] else ...<Widget>[
+        SectionTitle(
+          key: loyaltyMembersKey,
+          title: loyaltyDetail == 'points'
+              ? 'Members by points balance - $branchLabel'
+              : 'Members - $branchLabel (${members.length})',
+        ),
+        const SizedBox(height: 12),
+        if (members.isEmpty)
+          Card(
             child: ListTile(
-              leading: Icon(Icons.history, color: kGold),
-              title: Text('No points history for this branch filter'),
+              leading: Icon(Icons.card_membership, color: kGold),
+              title: Text('No loyalty members found for $branchLabel'),
+              subtitle: Text(
+                'Members appear after customer sign-in, or add sample '
+                'data from Dashboard to check this page.',
+              ),
             ),
           )
         else
-          for (final tx in transactions.take(30))
+          for (final account in members)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: kGreen,
+                    child: Text(
+                      account.tier(store.loyaltySettings).substring(0, 1),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    '${account.name}'
+                    '${account.isSample ? ' - SAMPLE' : ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                  subtitle: Text(
+                    '${account.memberId} - '
+                    '${account.tier(store.loyaltySettings)} - '
+                    'Home ${branchById(account.homeBranchId).name}\n'
+                    '${account.phone} ${account.email}\n'
+                    'Lifetime ${account.lifetimePoints} points',
+                  ),
+                  isThreeLine: true,
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Text(
+                        '${account.pointsBalance} pts',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w900,
+                          color: kGreen,
+                          fontSize: 16,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _adjustPointsDialog(account),
+                        child: const Text('Adjust'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        SectionTitle(
+          key: loyaltyHistoryKey,
+          title: loyaltyDetail == 'earn'
+              ? 'Earned points transactions - $branchLabel (${transactions.length})'
+              : loyaltyDetail == 'redeem'
+                  ? 'Redeemed points transactions - $branchLabel (${transactions.length})'
+                  : 'Recent points history - $branchLabel',
+        ),
+        if (transactions.isEmpty)
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.history, color: kGold),
+              title: Text(
+                loyaltyDetail == 'earn'
+                    ? 'No earned-points transactions for $branchLabel'
+                    : loyaltyDetail == 'redeem'
+                        ? 'No redeemed-points transactions for $branchLabel'
+                        : 'No points history for $branchLabel',
+              ),
+            ),
+          )
+        else
+          for (final tx in transactions.take(loyaltyDetail == 'earn' || loyaltyDetail == 'redeem' ? 100 : 30))
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Card(
@@ -3857,6 +4081,7 @@ class _AdminShellState extends State<AdminShell> {
                 ),
               ),
             ),
+        ],
         const SizedBox(height: 16),
         _loyaltySettingsCard(),
         _parityAdminSection(),
