@@ -4,6 +4,7 @@
 // in staff_pin_credentials (manager/super_admin read only).
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_theme.dart';
 import 'models.dart';
@@ -42,9 +43,78 @@ class _PinKeypadDialog extends StatefulWidget {
 }
 
 class _PinKeypadDialogState extends State<_PinKeypadDialog> {
+  final FocusNode _keyboardFocusNode = FocusNode();
   String _pin = '';
   String? _firstPin;
   String? _error;
+
+  @override
+  void dispose() {
+    _keyboardFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _backspace() {
+    if (_pin.isEmpty) return;
+    setState(() {
+      _pin = _pin.substring(0, _pin.length - 1);
+      _error = null;
+    });
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    const digitKeys = <LogicalKeyboardKey, String>{
+      LogicalKeyboardKey.digit0: '0',
+      LogicalKeyboardKey.digit1: '1',
+      LogicalKeyboardKey.digit2: '2',
+      LogicalKeyboardKey.digit3: '3',
+      LogicalKeyboardKey.digit4: '4',
+      LogicalKeyboardKey.digit5: '5',
+      LogicalKeyboardKey.digit6: '6',
+      LogicalKeyboardKey.digit7: '7',
+      LogicalKeyboardKey.digit8: '8',
+      LogicalKeyboardKey.digit9: '9',
+      LogicalKeyboardKey.numpad0: '0',
+      LogicalKeyboardKey.numpad1: '1',
+      LogicalKeyboardKey.numpad2: '2',
+      LogicalKeyboardKey.numpad3: '3',
+      LogicalKeyboardKey.numpad4: '4',
+      LogicalKeyboardKey.numpad5: '5',
+      LogicalKeyboardKey.numpad6: '6',
+      LogicalKeyboardKey.numpad7: '7',
+      LogicalKeyboardKey.numpad8: '8',
+      LogicalKeyboardKey.numpad9: '9',
+    };
+    final digit = digitKeys[key] ??
+        ((event.character != null &&
+                event.character!.length == 1 &&
+                '0123456789'.contains(event.character!))
+            ? event.character
+            : null);
+    if (digit != null) {
+      _add(digit);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.backspace ||
+        key == LogicalKeyboardKey.delete) {
+      _backspace();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      if (_pin.length >= 4) _submit();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      Navigator.of(context).pop();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   void _add(String digit) {
     if (_pin.length >= 6) return;
@@ -81,7 +151,11 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
   @override
   Widget build(BuildContext context) {
     final confirming = widget.confirm && _firstPin != null;
-    return AlertDialog(
+    return Focus(
+      focusNode: _keyboardFocusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: AlertDialog(
       title: Text(confirming ? 'Confirm PIN' : widget.title),
       content: SizedBox(
         width: 320,
@@ -125,15 +199,13 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.all(4),
-                        child: OutlinedButton(
+                        child: ExcludeFocus(
+                          child: OutlinedButton(
                           onPressed: () {
                             if (key == 'clear') {
                               setState(() => _pin = '');
                             } else if (key == 'back') {
-                              if (_pin.isNotEmpty) {
-                                setState(() =>
-                                    _pin = _pin.substring(0, _pin.length - 1));
-                              }
+                              _backspace();
                             } else {
                               _add(key);
                             }
@@ -146,6 +218,7 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
                           child: key == 'back'
                               ? const Icon(Icons.backspace_outlined)
                               : Text(key == 'clear' ? 'Clear' : key),
+                          ),
                         ),
                       ),
                     ),
@@ -155,15 +228,20 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
         ),
       ),
       actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+        ExcludeFocus(
+          child: TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
         ),
-        FilledButton(
-          onPressed: _pin.length >= 4 ? _submit : null,
-          child: Text(confirming ? 'Confirm PIN' : 'Continue'),
+        ExcludeFocus(
+          child: FilledButton(
+            onPressed: _pin.length >= 4 ? _submit : null,
+            child: Text(confirming ? 'Confirm PIN' : 'Continue'),
+          ),
         ),
       ],
+      ),
     );
   }
 }
