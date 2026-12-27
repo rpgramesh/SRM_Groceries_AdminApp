@@ -67,7 +67,7 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    const digitKeys = <LogicalKeyboardKey, String>{
+    final digitKeys = <LogicalKeyboardKey, String>{
       LogicalKeyboardKey.digit0: '0',
       LogicalKeyboardKey.digit1: '1',
       LogicalKeyboardKey.digit2: '2',
