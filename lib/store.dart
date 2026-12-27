@@ -39,6 +39,7 @@ class AdminStore extends ChangeNotifier {
       _seedSampleOperations();
     }
     _loadPaymentProviderSettings();
+    _loadTrustedTerminal();
     _restoreSession();
     if (kFirebaseConfigured) {
       _startFirestore();
@@ -1166,6 +1167,37 @@ class AdminStore extends ChangeNotifier {
   /// a trusted server to verify PIN and mint a Firebase token.
   StaffMemberView? activeOperator;
   bool operatorLocked = false;
+
+  /// Trusted terminal: a Manager/Super Admin signs in once on this
+  /// device. While that Firebase manager session remains valid,
+  /// reopening/refreshing Admin shows the front Staff PIN page and
+  /// PINs are verified against manager-only Firestore credentials.
+  /// No PIN or PIN hash is stored on the device; only manager and
+  /// staff display metadata are cached for the front page.
+  bool trustedTerminal = false;
+  String? trustedManagerUid;
+  String? trustedManagerName;
+  String? trustedManagerEmail;
+  bool trustedSessionExpired = false;
+  List<StaffMemberView> trustedStaffMembers = <StaffMemberView>[];
+  bool _terminalUnlockedThisSession = false;
+  bool _initialAuthRestorePending = true;
+
+  List<StaffMemberView> get trustedPinStaff {
+    final source = authenticatedIsManager && staffMembers.isNotEmpty
+        ? staffMembers
+        : trustedStaffMembers;
+    return source.where((member) => member.active && member.pinSet).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  String get trustedManagerLabel {
+    final name = trustedManagerName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    final email = trustedManagerEmail?.trim();
+    if (email != null && email.isNotEmpty) return email;
+    return 'Manager';
+  }
   final Map<String, int> _pinFailedAttempts = <String, int>{};
   final Map<String, DateTime> _pinLockedUntil = <String, DateTime>{};
   final Map<String, Map<String, dynamic>> _samplePinCredentials =
@@ -1414,6 +1446,134 @@ class AdminStore extends ChangeNotifier {
 
   static const String _staffCacheKey = 'kisaan_admin_staff_cache';
   static const String _sampleModeKey = 'kisaan_admin_sample_mode';
+  static const String _trustedTerminalKey = 'kisaan_admin_trusted_terminal';
+
+  Map<String, dynamic> _trustedStaffMap(StaffMemberView member) =>
+      <String, dynamic>{
+        'id': member.id,
+        'name': member.name,
+        'email': member.email,
+        'role': member.role,
+        'branchIds': member.branchIds,
+        'active': member.active,
+        'pinSet': member.pinSet,
+      };
+
+  Future<void> _loadTrustedTerminal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_trustedTerminalKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final record = Map<String, dynamic>.from(decoded);
+      trustedManagerUid = record['managerUid']?.toString();
+      trustedManagerName = record['managerName']?.toString();
+      trustedManagerEmail = record['managerEmail']?.toString();
+      final staff = record['staff'];
+      trustedStaffMembers = staff is List
+          ? staff
+              .whereType<Map<dynamic, dynamic>>()
+              .map((item) {
+                final map = Map<String, dynamic>.from(item);
+                return StaffMemberView.fromMap(
+                    map['id']?.toString() ?? '', map);
+              })
+              .where((member) => member.id.isNotEmpty)
+              .toList()
+          : <StaffMemberView>[];
+      trustedTerminal = trustedManagerUid != null &&
+          trustedManagerUid!.isNotEmpty;
+      final current = user;
+      trustedSessionExpired =
+          trustedTerminal && (current == null || current.uid != trustedManagerUid);
+      if (trustedTerminal &&
+          current?.uid == trustedManagerUid &&
+          trustedPinStaff.isNotEmpty &&
+          !_terminalUnlockedThisSession) {
+        operatorLocked = true;
+      }
+      notifyListeners();
+    } catch (_) {
+      // A damaged local record must never grant access; manager
+      // sign-in can authorize the terminal again.
+    }
+  }
+
+  Future<void> _saveTrustedTerminal() async {
+    if (!trustedTerminal || trustedManagerUid == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _trustedTerminalKey,
+        jsonEncode(<String, dynamic>{
+          'managerUid': trustedManagerUid,
+          'managerName': trustedManagerName,
+          'managerEmail': trustedManagerEmail,
+          'authorizedAt': DateTime.now().toUtc().toIso8601String(),
+          'staff': trustedStaffMembers.map(_trustedStaffMap).toList(),
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _clearTrustedTerminalRecord() async {
+    trustedTerminal = false;
+    trustedManagerUid = null;
+    trustedManagerName = null;
+    trustedManagerEmail = null;
+    trustedSessionExpired = false;
+    trustedStaffMembers = <StaffMemberView>[];
+    _terminalUnlockedThisSession = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_trustedTerminalKey);
+    } catch (_) {}
+  }
+
+  void _maybeLockTrustedTerminal() {
+    if (trustedTerminal &&
+        authenticatedIsManager &&
+        trustedManagerUid == _authUid &&
+        !_terminalUnlockedThisSession &&
+        trustedPinStaff.isNotEmpty) {
+      operatorLocked = true;
+    }
+  }
+
+  Future<void> _authorizeTrustedTerminal({required bool freshSignIn}) async {
+    if (!authenticatedIsManager || _authUid == null) return;
+    trustedTerminal = true;
+    trustedManagerUid = _authUid;
+    trustedManagerName = staffName ?? user?.displayName;
+    trustedManagerEmail = staffEmail ?? user?.email;
+    trustedSessionExpired = false;
+    if (staffMembers.isNotEmpty) {
+      trustedStaffMembers = List<StaffMemberView>.from(staffMembers);
+    }
+    if (freshSignIn) {
+      _terminalUnlockedThisSession = true;
+      operatorLocked = false;
+    } else {
+      _maybeLockTrustedTerminal();
+    }
+    await _saveTrustedTerminal();
+    notifyListeners();
+  }
+
+  /// Remove this device's trusted-terminal authorization. If a
+  /// Firebase session is still active it is signed out too, so the
+  /// next person must use email/password sign-in.
+  Future<void> clearTrustedTerminal() async {
+    if (user != null || enteredSampleMode) {
+      await signOut();
+    } else {
+      await _clearTrustedTerminalRecord();
+      operatorLocked = false;
+      activeOperator = null;
+      notifyListeners();
+    }
+  }
 
   String _providerForUser(User authUser) {
     final providers =
@@ -1508,14 +1668,26 @@ class AdminStore extends ChangeNotifier {
       _subs.add(
         FirebaseAuth.instance.authStateChanges().listen(
           (authUser) async {
+            final restoredSession = _initialAuthRestorePending;
+            _initialAuthRestorePending = false;
             if (authUser == null) {
               _stopStaffFirestore();
               _authUid = null;
+              activeOperator = null;
+              operatorLocked = false;
+              _terminalUnlockedThisSession = false;
+              if (trustedTerminal) trustedSessionExpired = true;
               if (!enteredSampleMode) _clearStaffFields();
               authRestoring = false;
               checkingAccess = false;
               notifyListeners();
               return;
+            }
+            if (restoredSession &&
+                trustedTerminal &&
+                trustedManagerUid == authUser.uid &&
+                trustedPinStaff.isNotEmpty) {
+              operatorLocked = true;
             }
             final sameUser = _authUid == authUser.uid && staffRole != null;
             _authUid = authUser.uid;
@@ -1530,7 +1702,7 @@ class AdminStore extends ChangeNotifier {
             await _applyCachedStaffProfile(authUser.uid);
             final error = await _checkStaffRole(
               _providerForUser(authUser),
-              restored: true,
+              restored: restoredSession,
             );
             if (error != null && staffRole != null) {
               // Transient Firestore failure with a verified cache:
@@ -1779,6 +1951,11 @@ class AdminStore extends ChangeNotifier {
       _stopStaffFirestore();
       _clearStaffFields();
       _authUid = null;
+      activeOperator = null;
+      operatorLocked = false;
+      if (trustedManagerUid == uid) {
+        await _clearTrustedTerminalRecord();
+      }
       await _clearStaffCache();
       await FirebaseAuth.instance.signOut();
       return 'No staff access for this account. Ask the manager to '
@@ -1804,6 +1981,11 @@ class AdminStore extends ChangeNotifier {
     authRestoring = false;
     _startStaffFirestore(uid);
     await _cacheStaffProfile(uid);
+    if (authenticatedIsManager) {
+      await _authorizeTrustedTerminal(freshSignIn: !restored);
+    } else if (trustedTerminal && trustedManagerUid != uid) {
+      trustedSessionExpired = true;
+    }
     notifyListeners();
     // Promo stream may have loaded before sign-in finished.
     maybeAutoRepairDefaultPromos();
@@ -2236,6 +2418,7 @@ class AdminStore extends ChangeNotifier {
     if (!canLockOperator) {
       return 'Set a PIN for at least one active staff member first.';
     }
+    _terminalUnlockedThisSession = false;
     operatorLocked = true;
     notifyListeners();
     return null;
@@ -2283,6 +2466,9 @@ class AdminStore extends ChangeNotifier {
     _pinLockedUntil.remove(member.id);
     activeOperator = member;
     operatorLocked = false;
+    _terminalUnlockedThisSession = true;
+    trustedSessionExpired = false;
+    await _authorizeTrustedTerminal(freshSignIn: true);
     notifyListeners();
     return null;
   }
@@ -2302,6 +2488,7 @@ class AdminStore extends ChangeNotifier {
     operatorLocked = false;
     _clearStaffFields();
     authProviderLabel = 'sample';
+    await _clearTrustedTerminalRecord();
     await _clearStaffCache();
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -4322,6 +4509,16 @@ class AdminStore extends ChangeNotifier {
             .map((d) => StaffMemberView.fromMap(d.id, d.data()))
             .toList()
           ..sort((a, b) => a.role.compareTo(b.role));
+        if (authenticatedIsManager) {
+          trustedTerminal = true;
+          trustedManagerUid = _authUid;
+          trustedManagerName = staffName ?? user?.displayName;
+          trustedManagerEmail = staffEmail ?? user?.email;
+          trustedSessionExpired = false;
+          trustedStaffMembers = List<StaffMemberView>.from(staffMembers);
+          _saveTrustedTerminal();
+          _maybeLockTrustedTerminal();
+        }
         notifyListeners();
       }, onError: (Object _) {}));
       _staffSubs.add(

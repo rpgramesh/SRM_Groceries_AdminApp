@@ -287,8 +287,8 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                   const Text(
                     'Creates a Firebase email/password account and staff '
                     'profile. Staff can sign in with email/password. PIN '
-                    'unlock works after Manager/Super Admin signs in on '
-                    'the terminal.',
+                    'unlock works on the front page after Manager '
+                    'authorizes this trusted terminal.',
                     style: TextStyle(color: kMuted),
                   ),
                   const SizedBox(height: 12),
@@ -535,13 +535,53 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                             fontWeight: FontWeight.w900, color: kGreen),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
-                        'Staff sign in with their own email/password, or '
-                        'Manager/Super Admin signs in first on the terminal '
-                        'and staff unlock with PIN. Standalone PIN login '
-                        'needs a trusted server to verify PIN and mint a '
-                        'Firebase token, so PIN hashes are never public.',
-                        style: TextStyle(color: kMuted),
+                      Text(
+                        store.trustedTerminal
+                            ? 'Trusted terminal is authorized by '
+                                '${store.trustedManagerLabel}. Reopening or '
+                                'refreshing Admin shows the front Staff PIN '
+                                'page while the Firebase Manager session is '
+                                'valid. PINs are verified against '
+                                'manager-only Firestore credentials; no PIN '
+                                'or hash is stored on this device. If the '
+                                'Manager session expires, Manager signs in '
+                                'once again to re-authorize.'
+                            : 'Manager/Super Admin sign-in authorizes this '
+                                'trusted terminal. After staff PINs are set, '
+                                'reopening Admin shows the front Staff PIN '
+                                'page without staff email.',
+                        style: const TextStyle(color: kMuted),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: <Widget>[
+                          FilledButton.icon(
+                            onPressed: () {
+                              final error = store.lockOperator();
+                              if (error != null) {
+                                _snack(error);
+                              } else {
+                                Navigator.of(context)
+                                    .popUntil((route) => route.isFirst);
+                              }
+                            },
+                            icon: const Icon(Icons.lock_outline),
+                            label: const Text('Lock terminal / Staff PIN'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              await store.clearTrustedTerminal();
+                              if (!mounted) return;
+                              Navigator.of(context)
+                                  .popUntil((route) => route.isFirst);
+                            },
+                            icon: const Icon(Icons.lock_reset_outlined),
+                            label: const Text(
+                                'Clear trusted terminal and sign out Manager'),
+                          ),
+                        ],
                       ),
                       if (!store.hasSuperAdmin &&
                           store.staffRole == 'manager') ...<Widget>[

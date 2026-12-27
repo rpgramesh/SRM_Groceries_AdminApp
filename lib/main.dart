@@ -277,7 +277,7 @@ class _AdminShellState extends State<AdminShell> {
                 icon: const Icon(Icons.lock_outline),
               ),
               IconButton(
-                tooltip: 'Sign out',
+                tooltip: 'Clear trusted terminal and sign out Manager',
                 onPressed: store.signOut,
                 icon: const Icon(Icons.logout),
               ),
@@ -340,11 +340,12 @@ class _AdminShellState extends State<AdminShell> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'Manager/Super Admin session is signed in on this '
-                      'terminal. Select your name and enter your PIN.',
+                    Text(
+                      'Trusted terminal authorized by '
+                      '${store.trustedManagerLabel}. Select your name '
+                      'and enter your PIN - no email needed.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: kMuted),
+                      style: const TextStyle(color: kMuted),
                     ),
                     const SizedBox(height: 16),
                     if (members.isEmpty)
@@ -402,9 +403,10 @@ class _AdminShellState extends State<AdminShell> {
                         ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
-                      onPressed: store.signOut,
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Sign out Manager session'),
+                      onPressed: store.clearTrustedTerminal,
+                      icon: const Icon(Icons.lock_reset_outlined),
+                      label: const Text(
+                          'Clear trusted terminal and sign out Manager'),
                     ),
                   ],
                 ),
@@ -5031,9 +5033,10 @@ class _AdminShellState extends State<AdminShell> {
               }),
             const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: store.signOut,
-              icon: const Icon(Icons.logout),
-              label: const Text('Sign out'),
+              onPressed: store.clearTrustedTerminal,
+              icon: const Icon(Icons.lock_reset_outlined),
+              label: const Text(
+                  'Clear trusted terminal and sign out Manager'),
             ),
           ],
         ),
@@ -5201,7 +5204,7 @@ class _AdminShellState extends State<AdminShell> {
             ),
             subtitle: const Text(
               'Super Admin/Manager create staff email accounts, role, '
-              'branch, active status and 4-6 digit PIN unlock.',
+              'branch, active status, trusted terminal and PIN unlock.',
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
