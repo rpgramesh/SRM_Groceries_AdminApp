@@ -306,9 +306,16 @@ service cloud.firestore {
     match /staff_pin_credentials/{uid} {
       // Salted iterated PIN hashes only. Never public, never readable
       // by Staff role. Manager/Super Admin session verifies PIN
-      // unlock on the terminal; standalone PIN login needs a trusted
-      // server to verify and mint a Firebase custom token.
+      // unlock on the terminal; standalone front-page PIN login is
+      // verified by the trusted server (service account bypasses
+      // rules) which mints a Firebase custom token.
       allow read, create, update, delete: if isManager();
+    }
+
+    match /staff_pin_attempts/{uid} {
+      // PIN lockout counters. Server-only (service account bypasses
+      // rules); no client may read or reset its own lockout.
+      allow read, write: if false;
     }
   }
 }

@@ -271,8 +271,16 @@ class _AdminShellState extends State<AdminShell> {
               IconButton(
                 tooltip: 'Lock / switch staff PIN',
                 onPressed: () {
-                  final error = store.lockOperator();
-                  if (error != null) _adminSnack(error);
+                  if (store.authenticatedIsManager &&
+                      store.activeOperator == null) {
+                    final error = store.lockOperator();
+                    if (error != null) _adminSnack(error);
+                  } else {
+                    // Standalone PIN session: sign out to the front
+                    // PIN page so the next staff member can select
+                    // their own name and enter their PIN.
+                    store.signOut();
+                  }
                 },
                 icon: const Icon(Icons.lock_outline),
               ),

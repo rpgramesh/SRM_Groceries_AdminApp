@@ -1198,6 +1198,14 @@ class AdminStore extends ChangeNotifier {
     if (email != null && email.isNotEmpty) return email;
     return 'Manager';
   }
+  /// Standalone front-page PIN login directory (server-verified).
+  /// Anyone can select their name and enter PIN on the first page;
+  /// the trusted server checks the hash and mints a custom token.
+  List<StaffMemberView> pinDirectory = <StaffMemberView>[];
+  bool pinDirectoryLoading = false;
+  bool pinLoginConfigured = false;
+  String? pinDirectoryError;
+
   final Map<String, int> _pinFailedAttempts = <String, int>{};
   final Map<String, DateTime> _pinLockedUntil = <String, DateTime>{};
   final Map<String, Map<String, dynamic>> _samplePinCredentials =
@@ -1447,6 +1455,7 @@ class AdminStore extends ChangeNotifier {
   static const String _staffCacheKey = 'kisaan_admin_staff_cache';
   static const String _sampleModeKey = 'kisaan_admin_sample_mode';
   static const String _trustedTerminalKey = 'kisaan_admin_trusted_terminal';
+  static const String _pinLoginUidKey = 'kisaan_admin_pin_login_uid';
 
   Map<String, dynamic> _trustedStaffMap(StaffMemberView member) =>
       <String, dynamic>{
@@ -1581,6 +1590,7 @@ class AdminStore extends ChangeNotifier {
     if (providers.contains('google.com')) return 'google';
     if (providers.contains('facebook.com')) return 'facebook';
     if (providers.contains('password')) return 'email';
+    if (authProviderLabel == 'pin') return 'pin';
     return authProviderLabel == 'sample' ? 'google' : authProviderLabel;
   }
 
@@ -1682,6 +1692,19 @@ class AdminStore extends ChangeNotifier {
               checkingAccess = false;
               notifyListeners();
               return;
+            }
+            if (restoredSession) {
+              // Standalone PIN sessions do not silently restore:
+              // reopening Admin returns to the front PIN page so
+              // the next staff member selects their own name.
+              try {
+                final prefs = await SharedPreferences.getInstance();
+                if (prefs.getString(_pinLoginUidKey) == authUser.uid) {
+                  await prefs.remove(_pinLoginUidKey);
+                  await FirebaseAuth.instance.signOut();
+                  return;
+                }
+              } catch (_) {}
             }
             if (restoredSession &&
                 trustedTerminal &&
@@ -2091,7 +2114,119 @@ class AdminStore extends ChangeNotifier {
   }
 
 
-  // ---- Staff accounts + manager-session PIN unlock ----
+
+  // ---- Standalone front-page PIN login (trusted server) ----
+
+  Future<void> loadPinDirectory() async {
+    if (!kFirebaseConfigured || pinDirectoryLoading) return;
+    pinDirectoryLoading = true;
+    pinDirectoryError = null;
+    notifyListeners();
+    try {
+      final response = await http
+          .get(Uri.parse('$kPaymentServerBaseUrl/staff-pin/directory'))
+          .timeout(const Duration(seconds: 20));
+      final decoded = jsonDecode(response.body);
+      final map = decoded is Map
+          ? Map<String, dynamic>.from(decoded)
+          : <String, dynamic>{};
+      pinLoginConfigured = map['configured'] == true;
+      if (response.statusCode != 200) {
+        pinDirectory = <StaffMemberView>[];
+        pinDirectoryError = map['error']?.toString() ??
+            'Staff PIN list could not load. Email sign-in below still works.';
+      } else {
+        final staff = map['staff'];
+        pinDirectory = staff is List
+            ? staff
+                .whereType<Map<dynamic, dynamic>>()
+                .map((item) {
+                  final entry = Map<String, dynamic>.from(item);
+                  return StaffMemberView(
+                    id: entry['uid']?.toString() ?? '',
+                    name: entry['name']?.toString() ?? '',
+                    email: '',
+                    role: entry['role']?.toString() ?? 'staff',
+                    branchIds: entry['branchIds'] is List
+                        ? (entry['branchIds'] as List)
+                            .map((value) => value.toString())
+                            .toList()
+                        : <String>[],
+                    active: true,
+                    pinSet: true,
+                  );
+                })
+                .where((member) => member.id.isNotEmpty && member.name.isNotEmpty)
+                .toList()
+            : <StaffMemberView>[];
+        if (pinDirectory.isEmpty) {
+          pinDirectoryError =
+              'No active staff PIN is set yet. Manager sign in below, '
+              'then Settings > Staff accounts > Set PIN.';
+        }
+      }
+    } catch (error) {
+      pinLoginConfigured = false;
+      pinDirectoryError =
+          'Staff PIN list could not load ($error). Email sign-in below still works.';
+    } finally {
+      pinDirectoryLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Anyone selects their name + PIN on the first page. The trusted
+  /// server verifies the PIN hash in groceriesapps, enforces lockout,
+  /// and mints a Firebase custom token for that staff uid.
+  Future<String?> signInWithPin(StaffMemberView member, String pin) async {
+    if (!kFirebaseConfigured) {
+      return 'PIN sign-in needs Firebase mode.';
+    }
+    if (!_validStaffPin(pin)) return 'Enter the 4 to 6 digit PIN.';
+    checkingAccess = true;
+    notifyListeners();
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$kPaymentServerBaseUrl/staff-pin/login'),
+            headers: const <String, String>{
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode(<String, dynamic>{
+              'uid': member.id,
+              'pin': pin.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      final decoded = jsonDecode(response.body);
+      final map = decoded is Map
+          ? Map<String, dynamic>.from(decoded)
+          : <String, dynamic>{};
+      final customToken = map['customToken']?.toString() ?? '';
+      if (response.statusCode != 200 || customToken.isEmpty) {
+        return map['error']?.toString() ?? 'PIN sign-in failed. Try again.';
+      }
+      authProviderLabel = 'pin';
+      activeOperator = null;
+      operatorLocked = false;
+      await FirebaseAuth.instance.signInWithCustomToken(customToken);
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_pinLoginUidKey, uid);
+        } catch (_) {}
+      }
+      return await _checkStaffRole('pin');
+    } catch (error) {
+      return 'PIN sign-in failed: $error';
+    } finally {
+      checkingAccess = false;
+      notifyListeners();
+    }
+  }
+
+  // ---- Staff accounts + PIN management ----
 
   bool _validStaffPin(String pin) =>
       RegExp(r'^\d{4,6}$').hasMatch(pin.trim());
@@ -2493,6 +2628,7 @@ class AdminStore extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_sampleModeKey);
+      await prefs.remove(_pinLoginUidKey);
     } catch (_) {}
     if (kFirebaseConfigured) {
       try {

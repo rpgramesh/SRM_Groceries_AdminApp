@@ -1,12 +1,17 @@
-// Admin sign-in page: Google, Facebook, email staff sign-in, plus
-// clearly labelled sample manager mode until Firebase is configured.
-// Real access always needs staff/{uid} role manager or staff.
+// Admin sign-in page: standalone Staff PIN login FIRST - anyone
+// selects their name and enters their keypad PIN on this first page,
+// no email/password and no Manager session needed first. The trusted
+// server verifies the PIN hash in groceriesapps and mints a Firebase
+// custom token; firestore.rules still gate access by staff/{uid} role.
+// Google/Facebook/email remain below as Manager fallback.
 
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
 import 'desktop_support.dart';
 import 'firebase_options.dart';
+import 'operations_models.dart';
+import 'staff_management_page.dart';
 import 'store.dart';
 
 class AdminSignInPage extends StatefulWidget {
@@ -24,6 +29,14 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
   String? _message;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.store.loadPinDirectory();
+    });
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
@@ -35,6 +48,16 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
     final message = await action();
     if (!mounted) return;
     if (message != null) setState(() => _message = message);
+  }
+
+  Future<void> _pinSignIn(StaffMemberView member) async {
+    final pin = await showPinKeypadDialog(
+      context,
+      title: 'Enter PIN',
+      subtitle: 'Enter ${member.name} 4 to 6 digit PIN.',
+    );
+    if (pin == null || !mounted) return;
+    await _run(() => widget.store.signInWithPin(member, pin));
   }
 
   Widget _button({
@@ -60,6 +83,88 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
         icon: Icon(icon),
         label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
       ),
+    );
+  }
+
+  Widget _pinSection(AdminStore store) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Icon(Icons.pin_outlined, color: kGreen),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Staff PIN sign in',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: kGreen,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Refresh staff list',
+              onPressed:
+                  store.pinDirectoryLoading ? null : store.loadPinDirectory,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        const Text(
+          'Select your name and enter your PIN. No email needed.',
+          style: TextStyle(color: kMuted),
+        ),
+        const SizedBox(height: 10),
+        if (store.pinDirectoryLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 18),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (store.pinDirectory.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF4E0),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE3D5B8)),
+            ),
+            child: Text(
+              store.pinDirectoryError ??
+                  'Staff PIN list is empty. Manager sign in below.',
+              style: const TextStyle(
+                color: Color(0xFF7A4A00),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          )
+        else
+          for (final member in store.pinDirectory)
+            Card(
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: const Color(0xFFF3E8C8),
+                  child: Text(
+                    member.name[0].toUpperCase(),
+                    style: const TextStyle(
+                      color: kGreen,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                title: Text(
+                  member.name,
+                  style: const TextStyle(fontWeight: FontWeight.w900),
+                ),
+                subtitle:
+                    Text('${member.roleLabel} - ${member.branchLabel}'),
+                trailing: const Icon(Icons.pin_outlined),
+                onTap: store.checkingAccess ? null : () => _pinSignIn(member),
+              ),
+            ),
+      ],
     );
   }
 
@@ -94,17 +199,8 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
                     const SizedBox(height: 6),
                     Text(
                       kFirebaseConfigured
-                          ? isWindows
-                              ? 'Windows POS real-data mode. Sign in '
-                                  'with your staff email and password. '
-                                  'Your account must have a staff role '
-                                  '(Super Admin, Manager or Staff) in Firestore. '
-                                  'After Manager authorizes this trusted '
-                                  'terminal once, staff use front-page PIN.'
-                              : 'Staff sign-in required. Manager signs in '
-                                  'once to authorize this trusted terminal; '
-                                  'after that staff select their name and '
-                                  'enter PIN on the front page.'
+                          ? 'Anyone can sign in with staff PIN below. '
+                              'Manager email/Google sign-in is also available.'
                           : 'Sample mode: Firebase setup is pending, '
                               'so sign-in buttons explain the setup. '
                               'Sample manager entry is for prototype '
@@ -113,101 +209,42 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
                       style: const TextStyle(color: kMuted),
                     ),
                     const SizedBox(height: 16),
-                    if (store.trustedTerminal) ...<Widget>[
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF4E0),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE3D5B8)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              'Trusted terminal authorized by '
-                              '${store.trustedManagerLabel}',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w900, color: kGreen),
-                            ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'The Firebase Manager session has expired or '
-                              'is not active on this device, so PIN cannot '
-                              'be verified securely yet. Manager sign in '
-                              'once below to re-authorize this terminal. '
-                              'After that, reopening Admin shows staff '
-                              'names and PIN entry without email. No PIN '
-                              'or PIN hash is stored on this device.',
-                              style: TextStyle(color: kMuted),
-                            ),
-                            if (store.trustedPinStaff.isNotEmpty) ...<Widget>[
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: <Widget>[
-                                  for (final member in store.trustedPinStaff)
-                                    Chip(
-                                      avatar: const Icon(Icons.pin_outlined,
-                                          size: 16),
-                                      label: Text(member.name.isEmpty
-                                          ? member.email
-                                          : member.name),
-                                    ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              onPressed: () async {
-                                await store.clearTrustedTerminal();
-                                if (!mounted) return;
-                                setState(() => _message =
-                                    'Trusted terminal cleared. Manager must '
-                                    'sign in again to authorize this device.');
-                              },
-                              icon: const Icon(Icons.lock_reset_outlined),
-                              label: const Text('Clear trusted terminal'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                    ],
-                    if (!isWindows) ...<Widget>[
-                    _button(
-                      label: store.checkingAccess
-                          ? 'Checking access...'
-                          : 'Continue with Google',
-                      icon: Icons.g_mobiledata,
-                      background: Colors.white,
-                      foreground: kGreen,
-                      onPressed: () => _run(store.signInWithGoogle),
-                    ),
-                    const SizedBox(height: 10),
-                    _button(
-                      label: 'Continue with Facebook',
-                      icon: Icons.facebook,
-                      background: const Color(0xFF1877F2),
-                      foreground: Colors.white,
-                      onPressed: () => _run(store.signInWithFacebook),
-                    ),
-                    ],
-                    const SizedBox(height: 14),
+                    if (kFirebaseConfigured) _pinSection(store),
+                    const SizedBox(height: 16),
                     const Row(
                       children: <Widget>[
                         Expanded(child: Divider()),
                         Padding(
                           padding: EdgeInsets.symmetric(horizontal: 10),
-                          child: Text('or staff email',
-                              style: TextStyle(color: kMuted)),
+                          child: Text(
+                            'or Manager sign in',
+                            style: TextStyle(color: kMuted),
+                          ),
                         ),
                         Expanded(child: Divider()),
                       ],
                     ),
                     const SizedBox(height: 12),
+                    if (!isWindows) ...<Widget>[
+                      _button(
+                        label: store.checkingAccess
+                            ? 'Checking access...'
+                            : 'Continue with Google',
+                        icon: Icons.g_mobiledata,
+                        background: Colors.white,
+                        foreground: kGreen,
+                        onPressed: () => _run(store.signInWithGoogle),
+                      ),
+                      const SizedBox(height: 10),
+                      _button(
+                        label: 'Continue with Facebook',
+                        icon: Icons.facebook,
+                        background: const Color(0xFF1877F2),
+                        foreground: Colors.white,
+                        onPressed: () => _run(store.signInWithFacebook),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     TextField(
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
@@ -237,22 +274,6 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
                                 )),
                         child: const Text('Sign in with email'),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: () => setState(() => _message =
-                          store.trustedTerminal
-                              ? 'Staff PIN unlock is ready on this trusted '
-                                  'terminal after Manager re-authorizes the '
-                                  'expired Firebase session below. Then '
-                                  'reopen Admin, select staff name and enter '
-                                  'PIN - no staff email needed.'
-                              : 'Manager/Super Admin sign in once below to '
-                                  'authorize this trusted terminal and set '
-                                  'staff PINs. After that, reopening Admin '
-                                  'shows the front Staff PIN page.'),
-                      icon: const Icon(Icons.pin_outlined),
-                      label: const Text('Staff PIN unlock'),
                     ),
                     if (!kFirebaseConfigured) ...<Widget>[
                       const Divider(height: 28),
