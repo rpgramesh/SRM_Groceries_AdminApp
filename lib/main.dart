@@ -965,6 +965,44 @@ class _AdminShellState extends State<AdminShell> {
     }
   }
 
+  IconData _orderFilterIcon(String filter) {
+    switch (filter) {
+      case 'active':
+        return Icons.bolt;
+      case 'new':
+        return Icons.fiber_new;
+      case 'packing':
+        return Icons.inventory_2;
+      case 'ready':
+        return Icons.shopping_bag;
+      case 'completed':
+        return Icons.task_alt;
+      case 'cancelled':
+        return Icons.cancel;
+      default:
+        return Icons.receipt_long;
+    }
+  }
+
+  Color _orderFilterColor(String filter) {
+    switch (filter) {
+      case 'active':
+        return const Color(0xFFB45309);
+      case 'new':
+        return const Color(0xFF2563EB);
+      case 'packing':
+        return const Color(0xFFEA580C);
+      case 'ready':
+        return const Color(0xFF15803D);
+      case 'completed':
+        return const Color(0xFF0F766E);
+      case 'cancelled':
+        return const Color(0xFFDC2626);
+      default:
+        return kGreen;
+    }
+  }
+
   Widget _orderStatusPill(String status) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1730,11 +1768,35 @@ class _AdminShellState extends State<AdminShell> {
                       : branchOrders
                           .where((order) => order.status == filter)
                           .length;
+                  final selected = orderFilter == filter;
+                  final filterColor = _orderFilterColor(filter);
                   return ChoiceChip(
+                    avatar: CircleAvatar(
+                      radius: 11,
+                      backgroundColor:
+                          selected ? Colors.white : filterColor,
+                      child: Icon(
+                        _orderFilterIcon(filter),
+                        size: 14,
+                        color: selected ? filterColor : Colors.white,
+                      ),
+                    ),
                     label: Text(
                       '${filter == 'active' ? 'Active' : _orderStatusLabel(filter)}  $count',
                     ),
-                    selected: orderFilter == filter,
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : kGreen,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    backgroundColor: Colors.white,
+                    selectedColor: kGreen,
+                    side: BorderSide(
+                      color: selected
+                          ? kGreen
+                          : const Color(0xFFE3D5B8),
+                    ),
+                    showCheckmark: false,
+                    selected: selected,
                     onSelected: (_) => setState(() {
                       orderFilter = filter;
                       mobileOrderDetail = false;
