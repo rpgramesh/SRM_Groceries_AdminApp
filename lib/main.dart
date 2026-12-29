@@ -1169,32 +1169,24 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
-  Widget _orderInfoCard({
+  Widget _orderInfoSection({
     required String title,
     required List<Widget> children,
   }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1EFE7),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            title,
-            style: const TextStyle(
-              color: kMuted,
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: const TextStyle(
+            color: kMuted,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w900,
           ),
-          const SizedBox(height: 6),
-          ...children,
-        ],
-      ),
+        ),
+        const SizedBox(height: 4),
+        ...children,
+      ],
     );
   }
 
@@ -1268,94 +1260,115 @@ class _AdminShellState extends State<AdminShell> {
                   'Placed ${DateFormat('d MMM, h:mm a').format(order.createdAt)} · ${order.paymentMethod} (${order.paymentStatusLabel})',
                   style: const TextStyle(color: kMuted),
                 ),
-                const Divider(height: 20),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final pickup = _orderInfoCard(
-                      title: 'Pickup & Branch',
-                      children: <Widget>[
-                        Text(
-                          '${order.branchName} pickup',
-                          style: const TextStyle(
-                            color: kGreen,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        Text(
-                          order.pickupTime,
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          order.branchAddress,
-                          style: const TextStyle(color: kMuted, fontSize: 12.5),
-                        ),
-                      ],
-                    );
-                    final customer = _orderInfoCard(
-                      title: 'Customer & Substitution',
-                      children: <Widget>[
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: <Widget>[
-                            Text(
-                              order.customerPhone.isEmpty
-                                  ? 'Phone not provided'
-                                  : order.customerPhone,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                              ),
+                const Divider(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1EFE7),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final pickup = _orderInfoSection(
+                        title: 'Pickup & Branch',
+                        children: <Widget>[
+                          Text(
+                            '${order.branchName} pickup',
+                            style: const TextStyle(
+                              color: kGreen,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFCE4E4),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                'Sub: $substitution',
+                          ),
+                          Text(
+                            order.pickupTime,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            order.branchAddress,
+                            style: const TextStyle(
+                              color: kMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      );
+                      final customer = _orderInfoSection(
+                        title: 'Customer & Substitution',
+                        children: <Widget>[
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                order.customerPhone.isEmpty
+                                    ? 'Phone not provided'
+                                    : order.customerPhone,
                                 style: const TextStyle(
-                                  color: Color(0xFF991B1B),
-                                  fontSize: 12,
+                                  fontSize: 15,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        _customerContactActions(order),
-                      ],
-                    );
-                    if (mobile || constraints.maxWidth < 420) {
-                      return Column(
-                        children: <Widget>[
-                          pickup,
-                          const SizedBox(height: 10),
-                          customer,
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFCE4E4),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'Sub: $substitution',
+                                  style: const TextStyle(
+                                    color: Color(0xFF991B1B),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          _customerContactActions(order),
                         ],
                       );
-                    }
-                    return IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          Expanded(child: pickup),
-                          const SizedBox(width: 10),
-                          Expanded(child: customer),
-                        ],
-                      ),
-                    );
-                  },
+                      if (mobile || constraints.maxWidth < 420) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            pickup,
+                            const Divider(height: 16),
+                            customer,
+                          ],
+                        );
+                      }
+                      return IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Expanded(child: pickup),
+                            const VerticalDivider(
+                              width: 25,
+                              thickness: 1,
+                              color: Color(0xFFDDD8C8),
+                            ),
+                            Expanded(flex: 2, child: customer),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 10,
                   runSpacing: 4,
@@ -1834,27 +1847,37 @@ class _AdminShellState extends State<AdminShell> {
       'picking your order. Your substitution preference is '
       '${substitutionPreferenceLabel(order.substitutionPreference)}.',
     );
+    const compactStyle = ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      padding: WidgetStatePropertyAll<EdgeInsetsGeometry>(
+        EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: 6,
+      runSpacing: 6,
       children: <Widget>[
         FilledButton.icon(
+          style: compactStyle,
           onPressed: () => _launchCustomerLink(
             Uri(scheme: 'tel', path: '+$international'),
             'phone dialler',
           ),
-          icon: const Icon(Icons.call, size: 18),
-          label: const Text('Call customer'),
+          icon: const Icon(Icons.call, size: 16),
+          label: const Text('Call'),
         ),
         OutlinedButton.icon(
+          style: compactStyle,
           onPressed: () => _launchCustomerLink(
             Uri.parse('https://wa.me/$international?text=$message'),
             'WhatsApp',
           ),
-          icon: const Icon(Icons.chat_outlined, size: 18),
+          icon: const Icon(Icons.chat_outlined, size: 16),
           label: const Text('WhatsApp'),
         ),
         OutlinedButton.icon(
+          style: compactStyle,
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: phone));
             if (!mounted) return;
@@ -1862,8 +1885,8 @@ class _AdminShellState extends State<AdminShell> {
               const SnackBar(content: Text('Customer phone copied.')),
             );
           },
-          icon: const Icon(Icons.copy_outlined, size: 18),
-          label: const Text('Copy number'),
+          icon: const Icon(Icons.copy_outlined, size: 16),
+          label: const Text('Copy'),
         ),
       ],
     );
