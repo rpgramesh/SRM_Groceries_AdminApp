@@ -1175,7 +1175,7 @@ class _AdminShellState extends State<AdminShell> {
   }) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: const Color(0xFFF1EFE7),
         borderRadius: BorderRadius.circular(16),
@@ -1191,7 +1191,7 @@ class _AdminShellState extends State<AdminShell> {
               fontWeight: FontWeight.w900,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           ...children,
         ],
       ),
@@ -1222,7 +1222,7 @@ class _AdminShellState extends State<AdminShell> {
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -1268,7 +1268,7 @@ class _AdminShellState extends State<AdminShell> {
                   'Placed ${DateFormat('d MMM, h:mm a').format(order.createdAt)} · ${order.paymentMethod} (${order.paymentStatusLabel})',
                   style: const TextStyle(color: kMuted),
                 ),
-                const Divider(height: 28),
+                const Divider(height: 20),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final pickup = _orderInfoCard(
@@ -1334,26 +1334,28 @@ class _AdminShellState extends State<AdminShell> {
                         _customerContactActions(order),
                       ],
                     );
-                    if (constraints.maxWidth < 680) {
+                    if (mobile || constraints.maxWidth < 420) {
                       return Column(
                         children: <Widget>[
                           pickup,
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 10),
                           customer,
                         ],
                       );
                     }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Expanded(child: pickup),
-                        const SizedBox(width: 12),
-                        Expanded(child: customer),
-                      ],
+                    return IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Expanded(child: pickup),
+                          const SizedBox(width: 10),
+                          Expanded(child: customer),
+                        ],
+                      ),
                     );
                   },
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 Wrap(
                   spacing: 10,
                   runSpacing: 4,
@@ -1729,44 +1731,41 @@ class _AdminShellState extends State<AdminShell> {
               ),
             ),
             Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, desktop ? 16 : 16, 8),
-              child: SizedBox(
-                width: desktop ? 390 : double.infinity,
-                child: TextField(
-                  controller: orderSearchController,
-                  onChanged: (value) => setState(() {
-                    orderSearch = value;
-                    mobileOrderDetail = false;
-                  }),
-                  decoration: InputDecoration(
-                    hintText: 'Search order ID, phone, or item...',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: orderSearch.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear search',
-                            onPressed: () {
-                              orderSearchController.clear();
-                              setState(() {
-                                orderSearch = '';
-                                mobileOrderDetail = false;
-                              });
-                            },
-                            icon: const Icon(Icons.clear),
-                          ),
-                    isDense: true,
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(999),
-                      borderSide:
-                          const BorderSide(color: Color(0xFFE3D5B8)),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(999),
-                      borderSide:
-                          const BorderSide(color: Color(0xFFE3D5B8)),
-                    ),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                controller: orderSearchController,
+                onChanged: (value) => setState(() {
+                  orderSearch = value;
+                  mobileOrderDetail = false;
+                }),
+                decoration: InputDecoration(
+                  hintText: 'Search order ID, phone, or item...',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: orderSearch.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            orderSearchController.clear();
+                            setState(() {
+                              orderSearch = '';
+                              mobileOrderDetail = false;
+                            });
+                          },
+                          icon: const Icon(Icons.clear),
+                        ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide:
+                        const BorderSide(color: Color(0xFFE3D5B8)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide:
+                        const BorderSide(color: Color(0xFFE3D5B8)),
                   ),
                 ),
               ),
