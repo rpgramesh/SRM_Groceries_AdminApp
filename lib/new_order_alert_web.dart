@@ -6,7 +6,7 @@
 // when it is still blocked.
 // ignore_for_file: deprecated_member_use
 
-import 'dart:html' as html;
+import 'dart:web_audio' as html;
 
 class NewOrderAlertSound {
   html.AudioContext? _context;

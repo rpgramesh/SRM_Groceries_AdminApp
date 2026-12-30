@@ -1908,7 +1908,7 @@ class _AdminShellState extends State<AdminShell>
                 runSpacing: 10,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
