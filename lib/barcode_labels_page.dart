@@ -62,7 +62,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
       return product.name.toLowerCase().contains(query) ||
           product.category.toLowerCase().contains(query) ||
           product.locationSearchText.contains(query) ||
-          (product.internalBarcode ?? '').contains(query) ||
+          product.effectiveInternalBarcode.contains(query) ||
           (product.barcode ?? '').toLowerCase().contains(query);
     }).toList();
   }
@@ -140,7 +140,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
           }
         }
         final missing =
-            store.products.where((p) => !p.hasInternalBarcode).length;
+            store.products.where((p) => !p.hasStoredInternalBarcode).length;
         final categories = <String>[
           'All',
           ...store.allCategoryNames.where(
@@ -500,7 +500,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
         ),
         subtitle: Text(
           '${money(product.price)} - ${product.unit} - '
-          '${product.hasInternalBarcode ? internalBarcodeLabel(product.internalBarcode) : 'No Kisaan barcode yet'}'
+          '${internalBarcodeLabel(product.effectiveInternalBarcode)}'
           '${product.barcode != null ? '\nManufacturer: ${product.barcode}' : ''}',
         ),
         secondary: Row(
@@ -719,7 +719,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
                     ),
                     if (product.hasInternalBarcode)
                       Text(
-                        internalBarcodeLabel(product.internalBarcode),
+                        internalBarcodeLabel(product.effectiveInternalBarcode),
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -881,7 +881,7 @@ class _BarcodeLabelsPageState extends State<BarcodeLabelsPage> {
         '${unitPriceLabel(product.price, product.unit, name: product.name)}\t${product.unit}\t'
         '${branchById(_branchId).name}\t'
         '${_showLocation ? product.locationLabelAt(_branchId) : ''}\t'
-        '${product.internalBarcode ?? ''}\t${product.barcode ?? ''}\t'
+        '${product.effectiveInternalBarcode}\t${product.barcode ?? ''}\t'
         '${_qty[product.id] ?? 1}\t'
         '${_size == 'a4' ? 'A4 sheet' : '$_size mm'}',
       );

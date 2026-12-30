@@ -2105,6 +2105,7 @@ class AdminStore extends ChangeNotifier {
     _authUid = uid;
     authRestoring = false;
     _startStaffFirestore(uid);
+    _autoBackfillInternalBarcodes();
     await _cacheStaffProfile(uid);
     if (authenticatedIsManager) {
       await _authorizeTrustedTerminal(freshSignIn: !restored);
@@ -3664,7 +3665,7 @@ class AdminStore extends ChangeNotifier {
   Product? productByBarcode(String barcode) {
     if (normalizeBarcodeCode(barcode).isEmpty) return null;
     for (final product in products) {
-      if (barcodeCodesMatch(product.internalBarcode, barcode) ||
+      if (barcodeCodesMatch(product.effectiveInternalBarcode, barcode) ||
           barcodeCodesMatch(product.barcode, barcode)) {
         return product;
       }
@@ -3687,7 +3688,7 @@ class AdminStore extends ChangeNotifier {
   String _uniqueInternalBarcode(Product product) {
     final taken = products
         .where((item) => item.id != product.id)
-        .map((item) => normalizeBarcodeCode(item.internalBarcode))
+        .map((item) => normalizeBarcodeCode(item.effectiveInternalBarcode))
         .toSet();
     var salt = 0;
     var code = generateInternalBarcode(product.id);
@@ -3702,9 +3703,28 @@ class AdminStore extends ChangeNotifier {
   /// save to Firestore (merge update of the barcode fields only, so
   /// prices/stock/manufacturer barcode are never overwritten).
   /// Returns a message for the manager.
+  bool _barcodeBackfillRunning = false;
+
+  /// Automatic backfill: whenever the catalog loads and a manager
+  /// is signed in, any product missing a stored KF barcode gets
+  /// one generated and saved, without waiting for a manual
+  /// "Generate all" tap. Display/scan already use the effective
+  /// generated code, so this only persists it.
+  void _autoBackfillInternalBarcodes() {
+    if (_barcodeBackfillRunning || !isManager) return;
+    final missing = products
+        .where((product) => !product.hasStoredInternalBarcode)
+        .toList();
+    if (missing.isEmpty) return;
+    _barcodeBackfillRunning = true;
+    ensureInternalBarcodes().whenComplete(() {
+      _barcodeBackfillRunning = false;
+    });
+  }
+
   Future<String> ensureInternalBarcodes() async {
     final missing =
-        products.where((product) => !product.hasInternalBarcode).toList();
+        products.where((product) => !product.hasStoredInternalBarcode).toList();
     if (missing.isEmpty) {
       return 'All ${products.length} products already have a Kisaan '
           'barcode label code.';
@@ -3813,7 +3833,7 @@ class AdminStore extends ChangeNotifier {
             !barcodeCodesMatch(product.internalBarcode, code)) {
           product.barcode = code;
         }
-        if (!product.hasInternalBarcode) {
+        if (!product.hasStoredInternalBarcode) {
           product.internalBarcode = _uniqueInternalBarcode(product);
         }
         if (updatePrices && line.sellingPrice > 0) {
@@ -4150,7 +4170,7 @@ class AdminStore extends ChangeNotifier {
     final beforePriceHistory =
         List<PriceHistoryEntry>.from(priceHistory);
     final beforeAuditLog = List<AuditEntry>.from(auditLog);
-    if (!product.hasInternalBarcode) {
+    if (!product.hasStoredInternalBarcode) {
       product.internalBarcode = _uniqueInternalBarcode(product);
     }
     // Price change on an existing product is recorded in price_history
@@ -4623,6 +4643,7 @@ class AdminStore extends ChangeNotifier {
               .toList()
             ..sort((a, b) => a.name.compareTo(b.name));
           catalogLoading = false;
+          _autoBackfillInternalBarcodes();
           catalogFromFirestore = true;
           catalogError = null;
           notifyListeners();

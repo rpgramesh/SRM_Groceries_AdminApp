@@ -1304,8 +1304,42 @@ class _AdminShellState extends State<AdminShell>
   String _handlePickScan(ShopOrder order, String rawCode) {
     final code = rawCode.trim();
     if (code.isEmpty) return 'Scan or type a barcode first.';
-    final product = store.productByBarcode(code) ??
+    var product = store.productByBarcode(code) ??
         store.productByCartonBarcode(code);
+    if (product == null) {
+      // Match the barcode captured on the order item itself, so
+      // picking still works if the product was edited/removed or
+      // its KF barcode was generated but not yet backfilled.
+      for (final item in order.items) {
+        if (barcodeCodesMatch(item.effectiveInternalBarcode, code) ||
+            barcodeCodesMatch(item.manufacturerBarcode, code)) {
+          product = store.productById(item.productId);
+          if (product == null) {
+            final items = _pickingItems(order);
+            for (var i = 0; i < items.length; i++) {
+              if (items[i].productId != item.productId) continue;
+              final picked = _pickedQtyFor(order, items[i], i);
+              if (picked < items[i].qty) {
+                _setPickedQty(order, items[i], i, picked + 1);
+                final message =
+                    'Picked ${picked + 1} of ${items[i].qty} x '
+                    '${items[i].name}'
+                    '${_allPicked(order) ? ' - all items picked.' : ''}';
+                _showPickScanMessage(order, message, true);
+                HapticFeedback.selectionClick();
+                return message;
+              }
+            }
+            final message =
+                'Already fully picked: ${item.name}. '
+                'Extra scan ignored.';
+            _showPickScanMessage(order, message, false);
+            return message;
+          }
+          break;
+        }
+      }
+    }
     if (product == null) {
       final message =
           'Wrong item: barcode $code is not recognised. '
@@ -1425,7 +1459,7 @@ class _AdminShellState extends State<AdminShell>
       }
       tokenOk = true;
     }
-    final order = matched;
+    final order = matched!;
     setState(() {
       selectedOrderId = order.id;
       branchFilter = 'all';
@@ -2538,6 +2572,17 @@ class _AdminShellState extends State<AdminShell>
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
+                                Text(
+                                  'Barcode: '
+                                  '${internalBarcodeLabel(item.effectiveInternalBarcode)}'
+                                  '${(item.manufacturerBarcode ?? '').trim().isEmpty ? '' : ' - manufacturer ${item.manufacturerBarcode}'}'
+                                  ' - scan to pick',
+                                  style: const TextStyle(
+                                    color: kMuted,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
                                 Wrap(
                                   spacing: 8,
@@ -3138,7 +3183,7 @@ class _AdminShellState extends State<AdminShell>
               product.name.toLowerCase().contains(query) ||
               product.category.toLowerCase().contains(query) ||
               product.locationSearchText.contains(query) ||
-              (product.internalBarcode ?? '').contains(query) ||
+              product.effectiveInternalBarcode.contains(query) ||
               (product.cartonBarcode ?? '').contains(query) ||
               (product.barcode ?? '').toLowerCase().contains(query)),
         )
@@ -3359,7 +3404,7 @@ class _AdminShellState extends State<AdminShell>
                             '${branchNamesLabel(product.branchIds)}'
                             '${product.hasLocationAt('cobblebank') ? '\n📍 Cobblebank: ${product.locationLabelAt('cobblebank')}' : ''}'
                             '${product.hasLocationAt('delahey') ? '\n📍 Delahey: ${product.locationLabelAt('delahey')}' : ''}'
-                            '${product.hasInternalBarcode ? '\n${internalBarcodeLabel(product.internalBarcode)}' : '\nNo Kisaan barcode yet'}'
+                            '\n${internalBarcodeLabel(product.effectiveInternalBarcode)}'
                             '${product.barcode != null ? ' - manufacturer ${product.barcode}' : ''}'
                             '${product.isSample ? ' - Extracted, sample price' : ''}'
                             '${product.isPopular ? '\n★ Popular #${product.popularRank}' : ''}'
@@ -3769,7 +3814,7 @@ class _AdminShellState extends State<AdminShell>
                       Text(
                         existing?.hasInternalBarcode ?? false
                             ? 'Kisaan label barcode: '
-                                '${internalBarcodeLabel(existing!.internalBarcode)} '
+                                '${internalBarcodeLabel(existing!.effectiveInternalBarcode)} '
                                 '(auto, cannot edit)'
                             : 'Kisaan label barcode: generated '
                                 'automatically on save',
@@ -4405,7 +4450,7 @@ class _AdminShellState extends State<AdminShell>
           !product.name.toLowerCase().contains(query) &&
           !product.category.toLowerCase().contains(query) &&
           !locationSearchText(product).contains(query) &&
-          !(product.internalBarcode ?? '').contains(query) &&
+          !product.effectiveInternalBarcode.contains(query) &&
           !(product.cartonBarcode ?? '').contains(query) &&
           !(product.barcode ?? '').toLowerCase().contains(query)) {
         return false;
@@ -4915,7 +4960,7 @@ class _AdminShellState extends State<AdminShell>
               return product.name.toLowerCase().contains(query) ||
                   product.category.toLowerCase().contains(query) ||
                   (product.barcode ?? '').contains(query) ||
-                  (product.internalBarcode ?? '').contains(query) ||
+                  product.effectiveInternalBarcode.contains(query) ||
               (product.cartonBarcode ?? '').contains(query);
             }).toList();
             final customUrl = customImageUrl.text.trim();

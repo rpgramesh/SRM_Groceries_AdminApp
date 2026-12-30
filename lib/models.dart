@@ -689,12 +689,19 @@ class Product {
   }
 
   String? get manufacturerBarcode => barcode;
-  String? get labelBarcode =>
+
+  /// Every product always has a Kisaan KF barcode: the stored
+  /// code when Admin backfilled it, otherwise the deterministic
+  /// generated code for this product id. Display and scanning
+  /// use this, so no product ever shows "no barcode".
+  String get effectiveInternalBarcode =>
       (internalBarcode?.trim().isNotEmpty ?? false)
-          ? internalBarcode
-          : barcode;
-  bool get hasInternalBarcode =>
+          ? internalBarcode!.trim()
+          : generateInternalBarcode(id);
+  String? get labelBarcode => effectiveInternalBarcode;
+  bool get hasStoredInternalBarcode =>
       internalBarcode != null && internalBarcode!.trim().isNotEmpty;
+  bool get hasInternalBarcode => true;
 
   /// Last supplier cost price from a bill import. Admin-only working
   /// figure; never shown to customers.
@@ -868,6 +875,8 @@ class OrderItem {
     this.imageAsset,
     this.emoji = '🛒',
     this.category = '',
+    this.internalBarcode,
+    this.manufacturerBarcode,
   });
 
   final String productId;
@@ -879,6 +888,19 @@ class OrderItem {
   final String? imageAsset;
   final String emoji;
   final String category;
+
+  /// Barcodes captured when the order was placed, so Admin
+  /// picking can show and scan-match them even if the product
+  /// is later edited or removed. Older orders have neither;
+  /// [effectiveInternalBarcode] then generates the KF code
+  /// from the product id, matching the product label.
+  final String? internalBarcode;
+  final String? manufacturerBarcode;
+
+  String get effectiveInternalBarcode =>
+      (internalBarcode?.trim().isNotEmpty ?? false)
+          ? internalBarcode!.trim()
+          : generateInternalBarcode(productId);
 
   double get lineTotal => price * qty;
 
@@ -892,6 +914,8 @@ class OrderItem {
         'imageAsset': imageAsset,
         'emoji': emoji,
         'category': category,
+        'internalBarcode': effectiveInternalBarcode,
+        'manufacturerBarcode': manufacturerBarcode,
       };
 
   factory OrderItem.fromMap(Map<String, dynamic> map) {
@@ -905,6 +929,8 @@ class OrderItem {
       imageAsset: map['imageAsset']?.toString(),
       emoji: (map['emoji'] ?? '🛒').toString(),
       category: (map['category'] ?? '').toString(),
+      internalBarcode: map['internalBarcode']?.toString(),
+      manufacturerBarcode: map['manufacturerBarcode']?.toString(),
     );
   }
 }

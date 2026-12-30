@@ -378,7 +378,7 @@ pw.Widget _pdfLabel(
                   pw.Text(
                     _pdfText(
                       product.hasInternalBarcode
-                          ? internalBarcodeLabel(product.internalBarcode)
+                          ? internalBarcodeLabel(product.effectiveInternalBarcode)
                           : (ean ?? ''),
                     ),
                     textAlign: pw.TextAlign.center,
