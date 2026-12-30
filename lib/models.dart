@@ -938,6 +938,39 @@ String substitutionPreferenceLabel(String? value) {
   }
 }
 
+/// One status vocabulary for Admin filtering and alerts. Customer
+/// writes 'new'; older/other writers may say placed/pending/accepted,
+/// and those orders must still appear in Active/New immediately
+/// instead of being filtered out of Orders & Fulfilment.
+String normalizeOrderStatus(String? raw) {
+  switch ((raw ?? 'new').trim().toLowerCase().replaceAll('-', '_')) {
+    case '':
+    case 'new':
+    case 'placed':
+    case 'pending':
+    case 'order_placed':
+      return 'new';
+    case 'accepted':
+    case 'preparing':
+    case 'packing':
+      return 'packing';
+    case 'ready':
+    case 'ready_for_pickup':
+    case 'readyforpickup':
+      return 'ready';
+    case 'completed':
+    case 'complete':
+    case 'picked_up':
+    case 'delivered':
+      return 'completed';
+    case 'cancelled':
+    case 'canceled':
+      return 'cancelled';
+    default:
+      return (raw ?? 'new').trim().toLowerCase();
+  }
+}
+
 /// Order status flow shared by both apps:
 /// new -> packing -> ready -> completed (or cancelled).
 /// Every order is tagged with the branch it must be picked up from.
@@ -1146,6 +1179,17 @@ class ShopOrder {
     final rawCreated = map['createdAt'];
     if (rawCreated is String) {
       created = DateTime.tryParse(rawCreated) ?? DateTime.now();
+    } else if (rawCreated is DateTime) {
+      created = rawCreated;
+    } else if (rawCreated != null &&
+        rawCreated.toString().contains('Timestamp')) {
+      // Firestore Timestamp without importing cloud_firestore here:
+      // its toDate() is reached dynamically and guarded.
+      try {
+        created = (rawCreated as dynamic).toDate() as DateTime;
+      } catch (_) {
+        created = DateTime.now();
+      }
     } else {
       created = DateTime.now();
     }
@@ -1170,7 +1214,7 @@ class ShopOrder {
       branchId: branch.id,
       branchName: (map['branchName'] ?? branch.name).toString(),
       branchAddress: (map['branchAddress'] ?? branch.address).toString(),
-      status: (map['status'] ?? 'new').toString(),
+      status: normalizeOrderStatus(map['status']?.toString()),
       paymentMethod: (map['paymentMethod'] ?? 'Pay at counter').toString(),
       paymentProvider: (map['paymentProvider'] ??
               ((map['paymentMethod'] ?? '').toString().contains('Stripe')

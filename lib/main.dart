@@ -69,7 +69,8 @@ class AdminShell extends StatefulWidget {
   State<AdminShell> createState() => _AdminShellState();
 }
 
-class _AdminShellState extends State<AdminShell> {
+class _AdminShellState extends State<AdminShell>
+    with WidgetsBindingObserver {
   final AdminStore store = AdminStore();
   int tab = 0;
   String orderFilter = 'active';
@@ -99,6 +100,7 @@ class _AdminShellState extends State<AdminShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     SharedPreferences.getInstance().then((prefs) {
       final saved = prefs.getInt('kisaan_admin_tab') ?? 0;
       final picked = prefs.getStringList('kisaan_admin_picked_order_items') ??
@@ -117,7 +119,153 @@ class _AdminShellState extends State<AdminShell> {
     }, onError: (Object _) {});
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Laptop sleep / tab back in focus: revive the live orders
+    // listener immediately instead of waiting for a refresh.
+    if (state == AppLifecycleState.resumed) {
+      store.ensureOrdersLive();
+    }
+  }
+
+  bool _soundUnlockAttempted = false;
+
+  void _unlockSoundFromGesture() {
+    if (_soundUnlockAttempted || store.newOrderSoundUnlocked) return;
+    _soundUnlockAttempted = true;
+    store.unlockNewOrderSound();
+  }
+
+  void _openUnseenNewOrder() {
+    final order = store.latestUnseenNewOrder;
+    if (order == null) return;
+    setState(() {
+      branchFilter = 'all';
+      orderFilter = 'active';
+      orderSearch = '';
+      orderSearchController.clear();
+      selectedOrderId = order.id;
+      mobileOrderDetail = false;
+    });
+    store.markUnseenNewOrdersSeen();
+    _selectTab(1);
+  }
+
+  Widget _newOrderAlertBanner() {
+    final order = store.latestUnseenNewOrder;
+    if (order == null) return const SizedBox.shrink();
+    final count = store.unseenNewOrderCount;
+    return Material(
+      color: const Color(0xFFB3261E),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+        child: Row(
+          children: <Widget>[
+            const Icon(Icons.notifications_active,
+                color: Colors.white, size: 26),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                count > 1
+                    ? '$count new orders received. Latest '
+                        '${order.pickupCode} - ${order.branchName} - '
+                        'A\$${order.total.toStringAsFixed(2)}'
+                    : 'New order ${order.pickupCode} - '
+                        '${order.branchName} - '
+                        'A\$${order.total.toStringAsFixed(2)} - '
+                        '${order.itemCount} items',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 15,
+                ),
+              ),
+            ),
+            FilledButton(
+              onPressed: _openUnseenNewOrder,
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: const Color(0xFFB3261E),
+              ),
+              child: const Text('View order'),
+            ),
+            IconButton(
+              tooltip: 'Dismiss',
+              onPressed: () => store.markUnseenNewOrdersSeen(),
+              icon: const Icon(Icons.close, color: Colors.white),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _ordersLiveBanner() {
+    if (!kFirebaseConfigured) return const SizedBox.shrink();
+    if (store.ordersError != null) {
+      return Material(
+        color: const Color(0xFFFFF3CD),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          child: Row(
+            children: <Widget>[
+              const Icon(Icons.sync_problem, color: Color(0xFF7A4D00)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Live orders reconnecting automatically - '
+                  'no refresh needed.',
+                  style: const TextStyle(
+                    color: Color(0xFF7A4D00),
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: store.retryOrdersNow,
+                child: const Text('Retry now'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (store.newOrderSoundEnabled && store.newOrderSoundBlocked) {
+      return Material(
+        color: const Color(0xFFFFF3CD),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          child: Row(
+            children: <Widget>[
+              const Icon(Icons.volume_off, color: Color(0xFF7A4D00)),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Browser blocked the new-order sound. Tap Enable '
+                  'sound once; the red banner still shows every order.',
+                  style: TextStyle(
+                    color: Color(0xFF7A4D00),
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => store.unlockNewOrderSound(test: true),
+                child: const Text('Enable sound'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
   void _selectTab(int index, {bool fromDashboard = false}) {
+    if (index == 1) {
+      store.ensureOrdersLive();
+      if (!fromDashboard) store.markUnseenNewOrdersSeen();
+    }
     setState(() {
       tab = index;
       if (!fromDashboard && index == 6) loyaltyDetail = 'members';
@@ -171,6 +319,7 @@ class _AdminShellState extends State<AdminShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     orderSearchController.dispose();
     loyaltyScrollController.dispose();
     store.dispose();
@@ -216,7 +365,10 @@ class _AdminShellState extends State<AdminShell> {
           ),
           _settingsPage(),
         ];
-        return Scaffold(
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => _unlockSoundFromGesture(),
+          child: Scaffold(
           appBar: AppBar(
             toolbarHeight: 64,
             title: const Row(
@@ -269,6 +421,28 @@ class _AdminShellState extends State<AdminShell> {
                 ),
               ),
               IconButton(
+                tooltip: store.newOrderSoundEnabled
+                    ? (store.newOrderSoundUnlocked
+                        ? 'New order sound on - tap to test, long press to turn off'
+                        : 'Enable new order sound')
+                    : 'New order sound off - tap to turn on',
+                onPressed: () async {
+                  if (!store.newOrderSoundEnabled) {
+                    await store.setNewOrderSoundEnabled(true);
+                  } else {
+                    await store.unlockNewOrderSound(test: true);
+                  }
+                },
+                onLongPress: () =>
+                    store.setNewOrderSoundEnabled(false),
+                icon: Icon(
+                  store.newOrderSoundEnabled &&
+                          store.newOrderSoundUnlocked
+                      ? Icons.volume_up
+                      : Icons.volume_off,
+                ),
+              ),
+              IconButton(
                 tooltip: 'Lock / switch staff PIN',
                 onPressed: () {
                   if (store.authenticatedIsManager &&
@@ -307,10 +481,13 @@ class _AdminShellState extends State<AdminShell> {
                 ),
               if (store.lastError != null)
                 SampleBanner(text: store.lastError!),
+              _newOrderAlertBanner(),
+              _ordersLiveBanner(),
               Expanded(child: pages[tab]),
             ],
           ),
           bottomNavigationBar: _adminBottomNav(),
+          ),
         );
       },
     );
@@ -431,7 +608,7 @@ class _AdminShellState extends State<AdminShell> {
         store.lowStockCountFor('all') + store.outOfStockCountFor('all');
     final items = <({String label, String emoji, List<Color> colors, int badge})>[
       (label: 'Dashboard', emoji: '📊', colors: const <Color>[Color(0xFF7DD3FC), Color(0xFF2563EB)], badge: 0),
-      (label: 'Orders', emoji: '🧾', colors: const <Color>[Color(0xFFFDBA74), Color(0xFFEA580C)], badge: store.newOrders),
+      (label: 'Orders', emoji: '🧾', colors: const <Color>[Color(0xFFFDBA74), Color(0xFFEA580C)], badge: store.newOrders > store.unseenNewOrderCount ? store.newOrders : store.unseenNewOrderCount),
       (label: 'POS', emoji: '🛍️', colors: const <Color>[Color(0xFF6EE7B7), Color(0xFF059669)], badge: 0),
       (label: 'Products', emoji: '📦', colors: const <Color>[Color(0xFFFDE68A), Color(0xFFD97706)], badge: 0),
       (label: 'Stock', emoji: '🏭', colors: const <Color>[Color(0xFFA5B4FC), Color(0xFF4F46E5)], badge: stockBadge),
@@ -1746,6 +1923,34 @@ class _AdminShellState extends State<AdminShell> {
                       Text(
                         'Active shows New, Packing and Ready only. Completed and Cancelled stay in their tabs.',
                         style: TextStyle(color: kMuted, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            store.ordersLive
+                                ? Icons.circle
+                                : Icons.sync,
+                            size: 10,
+                            color: store.ordersLive
+                                ? const Color(0xFF1B7A43)
+                                : const Color(0xFFB3261E),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            store.ordersLive
+                                ? 'Live - new customer orders appear here immediately with sound'
+                                : 'Reconnecting live orders...',
+                            style: TextStyle(
+                              color: store.ordersLive
+                                  ? const Color(0xFF1B7A43)
+                                  : const Color(0xFFB3261E),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

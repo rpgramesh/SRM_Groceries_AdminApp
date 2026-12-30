@@ -21,6 +21,7 @@ import 'bill_parser.dart';
 import 'desktop_support.dart';
 import 'firebase_options.dart';
 import 'models.dart';
+import 'new_order_alert.dart';
 import 'operations_models.dart';
 import 'payment_config.dart';
 import 'product_images.dart';
@@ -39,6 +40,7 @@ class AdminStore extends ChangeNotifier {
       _seedSampleOperations();
     }
     _loadPaymentProviderSettings();
+    _loadNewOrderSoundSetting();
     _loadTrustedTerminal();
     _restoreSession();
     if (kFirebaseConfigured) {
@@ -230,6 +232,102 @@ class AdminStore extends ChangeNotifier {
   }
 
   List<ShopOrder> orders = <ShopOrder>[];
+
+  /// Live Orders & Fulfilment state. The orders listener is kept
+  /// separate from the other staff listeners so a permission error
+  /// on a non-critical collection can never stop new customer
+  /// orders arriving, and so it can retry by itself after an error
+  /// instead of needing a page refresh.
+  bool ordersLive = false;
+  bool ordersReconnecting = false;
+  String? ordersError;
+  DateTime? ordersLastUpdatedAt;
+
+  /// New orders that arrived after the first snapshot of this
+  /// sign-in and have not been viewed yet. Drives the banner and
+  /// the Orders badge; deduped by Firestore document id.
+  final List<ShopOrder> unseenNewOrders = <ShopOrder>[];
+  ShopOrder? get latestUnseenNewOrder =>
+      unseenNewOrders.isEmpty ? null : unseenNewOrders.last;
+  int get unseenNewOrderCount => unseenNewOrders.length;
+
+  final NewOrderAlertSound _newOrderSound = NewOrderAlertSound();
+  bool newOrderSoundEnabled = true;
+  bool get newOrderSoundUnlocked => _newOrderSound.unlocked;
+  bool newOrderSoundBlocked = false;
+
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ordersSub;
+  Timer? _ordersRetryTimer;
+  int _ordersRetryAttempt = 0;
+  int _ordersListenerGeneration = 0;
+  String? _ordersListenersUid;
+  bool _ordersBaselineReady = false;
+  final Set<String> _knownOrderIds = <String>{};
+  final Set<String> _alertedOrderIds = <String>{};
+
+  static const String _newOrderSoundKey = 'kisaan_admin_new_order_sound';
+
+  Future<void> _loadNewOrderSoundSetting() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      newOrderSoundEnabled = prefs.getBool(_newOrderSoundKey) ?? true;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Browsers only allow sound after a user gesture. The shell
+  /// calls this on the first tap/key press; the Orders sound button
+  /// calls it with test=true so staff can hear the chime once.
+  Future<bool> unlockNewOrderSound({bool test = false}) async {
+    if (!newOrderSoundEnabled && !test) return false;
+    final ready = await _newOrderSound.unlock(test: test);
+    newOrderSoundBlocked = !ready;
+    notifyListeners();
+    return ready;
+  }
+
+  Future<void> setNewOrderSoundEnabled(bool enabled) async {
+    newOrderSoundEnabled = enabled;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_newOrderSoundKey, enabled);
+    } catch (_) {}
+    if (enabled) {
+      await unlockNewOrderSound(test: true);
+    }
+    notifyListeners();
+  }
+
+  void markUnseenNewOrdersSeen({String? orderId}) {
+    if (orderId == null) {
+      unseenNewOrders.clear();
+    } else {
+      unseenNewOrders.removeWhere((order) => order.id == orderId);
+    }
+    notifyListeners();
+  }
+
+  /// Called when Orders opens and when the app resumes. If the
+  /// listener died (permission-denied, token refresh, sleep), this
+  /// restarts it immediately; a healthy listener is left alone.
+  void ensureOrdersLive() {
+    final uid = _authUid;
+    if (!kFirebaseConfigured || _disposed || uid == null) return;
+    if (staffRole == null) return;
+    if (_ordersSub == null || _ordersListenersUid != uid) {
+      _startOrdersListener(uid);
+    }
+  }
+
+  void retryOrdersNow() {
+    _ordersRetryTimer?.cancel();
+    _ordersRetryTimer = null;
+    _ordersRetryAttempt = 0;
+    final uid = _authUid;
+    if (uid != null && staffRole != null) {
+      _startOrdersListener(uid, force: true);
+    }
+  }
 
   /// POS terminal sales (v6), newest first. Firestore pos_sales
   /// (staff only) when configured; labelled sample sales otherwise.
@@ -1716,6 +1814,9 @@ class AdminStore extends ChangeNotifier {
             _authUid = authUser.uid;
             enteredSampleMode = false;
             if (sameUser) {
+              // Token refresh / auth re-emit must never leave a
+              // dead orders listener behind: revive it if needed.
+              ensureOrdersLive();
               authRestoring = false;
               notifyListeners();
               return;
@@ -4494,12 +4595,179 @@ class AdminStore extends ChangeNotifier {
   }
 
   void _stopStaffFirestore() {
+    _ordersRetryTimer?.cancel();
+    _ordersRetryTimer = null;
+    _ordersListenerGeneration++;
+    _ordersSub?.cancel();
+    _ordersSub = null;
+    _ordersListenersUid = null;
+    ordersLive = false;
+    ordersReconnecting = false;
     for (final sub in _staffSubs) {
       sub.cancel();
     }
     _staffSubs.clear();
     _staffListenersUid = null;
   }
+
+  void _resetOrderAlertBaseline(String uid) {
+    if (_ordersListenersUid == uid && _ordersBaselineReady) return;
+    _ordersBaselineReady = false;
+    _knownOrderIds.clear();
+    _alertedOrderIds.clear();
+    unseenNewOrders.clear();
+    ordersError = null;
+    _ordersRetryAttempt = 0;
+  }
+
+  /// Dedicated live orders listener with self-retry. A Firestore
+  /// listener that errors (permission-denied during sign-in/token
+  /// refresh, network drop, laptop sleep) is finished and never
+  /// recovers by itself, which is why a new customer order could
+  /// stay invisible until a manual refresh. Here every error
+  /// schedules a restart with backoff, and ensureOrdersLive() /
+  /// retryOrdersNow() can revive it instantly.
+  void _startOrdersListener(String uid, {bool force = false}) {
+    if (!kFirebaseConfigured || _disposed) return;
+    if (!force && _ordersSub != null && _ordersListenersUid == uid) return;
+    _resetOrderAlertBaseline(uid);
+    _ordersRetryTimer?.cancel();
+    _ordersRetryTimer = null;
+    _ordersSub?.cancel();
+    _ordersListenersUid = uid;
+    final generation = ++_ordersListenerGeneration;
+    ordersReconnecting = true;
+    notifyListeners();
+    try {
+      _ordersSub = FirebaseFirestore.instance
+          .collection('orders')
+          .snapshots()
+          .listen(
+        (snapshot) {
+          if (_disposed || generation != _ordersListenerGeneration) return;
+          _handleOrdersSnapshot(snapshot);
+        },
+        onError: (Object error) {
+          if (_disposed || generation != _ordersListenerGeneration) return;
+          _ordersSub = null;
+          ordersLive = false;
+          ordersReconnecting = true;
+          ordersError =
+              'Live orders paused - reconnecting automatically. $error';
+          notifyListeners();
+          _scheduleOrdersRetry(uid, generation);
+        },
+        cancelOnError: true,
+      );
+    } catch (error) {
+      _ordersSub = null;
+      ordersLive = false;
+      ordersReconnecting = true;
+      ordersError = 'Live orders paused - reconnecting automatically. $error';
+      notifyListeners();
+      _scheduleOrdersRetry(uid, generation);
+    }
+  }
+
+  void _scheduleOrdersRetry(String uid, int generation) {
+    _ordersRetryTimer?.cancel();
+    _ordersRetryAttempt++;
+    final seconds = _ordersRetryAttempt <= 1
+        ? 2
+        : _ordersRetryAttempt == 2
+            ? 5
+            : _ordersRetryAttempt == 3
+                ? 10
+                : 30;
+    _ordersRetryTimer = Timer(Duration(seconds: seconds), () {
+      if (_disposed || generation != _ordersListenerGeneration) return;
+      if (_authUid != uid || staffRole == null) return;
+      _startOrdersListener(uid, force: true);
+    });
+  }
+
+  void _handleOrdersSnapshot(
+      QuerySnapshot<Map<String, dynamic>> snapshot) {
+    final byId = <String, ShopOrder>{};
+    for (final doc in snapshot.docs) {
+      // Dedupe by document id: one Firestore order, one row, one alert.
+      byId[doc.id] = ShopOrder.fromMap(doc.id, doc.data());
+    }
+    final next = byId.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    if (!_ordersBaselineReady) {
+      // First snapshot after sign-in is the baseline: existing
+      // orders appear immediately with no sound or banner.
+      _knownOrderIds
+        ..clear()
+        ..addAll(byId.keys);
+      _ordersBaselineReady = true;
+    } else {
+      final arrived = <ShopOrder>[];
+      for (final change in snapshot.docChanges) {
+        if (change.type != DocumentChangeType.added) continue;
+        final order = byId[change.doc.id];
+        if (order == null) continue;
+        if (_knownOrderIds.contains(order.id)) continue;
+        if (_alertedOrderIds.contains(order.id)) continue;
+        if (order.status != 'new') continue;
+        // Ignore very old documents surfacing on a reconnect; a
+        // genuinely missed recent order still alerts.
+        if (DateTime.now().difference(order.createdAt) >
+            const Duration(hours: 2)) {
+          continue;
+        }
+        arrived.add(order);
+      }
+      // Fallback for any added document docChanges did not report.
+      for (final order in next) {
+        if (_knownOrderIds.contains(order.id) ||
+            _alertedOrderIds.contains(order.id) ||
+            order.status != 'new' ||
+            arrived.any((item) => item.id == order.id)) {
+          continue;
+        }
+        if (DateTime.now().difference(order.createdAt) >
+            const Duration(minutes: 10)) {
+          continue;
+        }
+        arrived.add(order);
+      }
+      if (arrived.isNotEmpty) {
+        arrived.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        for (final order in arrived) {
+          _alertedOrderIds.add(order.id);
+          if (!unseenNewOrders.any((item) => item.id == order.id)) {
+            unseenNewOrders.add(order);
+          }
+        }
+        if (newOrderSoundEnabled) {
+          _newOrderSound.play().then((played) {
+            newOrderSoundBlocked = !played;
+            notifyListeners();
+          }, onError: (Object _) {
+            newOrderSoundBlocked = true;
+            notifyListeners();
+          });
+        }
+      }
+      _knownOrderIds.addAll(byId.keys);
+    }
+
+    orders = next;
+    ordersFromFirestore = true;
+    ordersLive = true;
+    ordersReconnecting = false;
+    ordersError = null;
+    ordersLastUpdatedAt = DateTime.now();
+    _ordersRetryAttempt = 0;
+    if (lastError?.startsWith('Orders load failed:') ?? false) {
+      lastError = null;
+    }
+    notifyListeners();
+  }
+
 
   /// Start orders/POS/loyalty/operations listeners only after the
   /// signed-in account has passed the staff/{uid} role check.
@@ -4512,24 +4780,11 @@ class AdminStore extends ChangeNotifier {
     _stopStaffFirestore();
     _staffListenersUid = uid;
     operationsError = null;
+    // Orders first and independent: new customer orders must show
+    // immediately even if another staff collection errors.
+    _startOrdersListener(uid, force: true);
     try {
       final db = FirebaseFirestore.instance;
-      _staffSubs.add(
-        db.collection('orders').snapshots().listen((snapshot) {
-          orders = snapshot.docs
-              .map((doc) => ShopOrder.fromMap(doc.id, doc.data()))
-              .toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          ordersFromFirestore = true;
-          if (lastError?.startsWith('Orders load failed:') ?? false) {
-            lastError = null;
-          }
-          notifyListeners();
-        }, onError: (Object error) {
-          lastError = 'Orders load failed: $error';
-          notifyListeners();
-        }),
-      );
       _staffSubs.add(
         db.collection('loyalty_accounts').snapshots().listen(
           (snapshot) {
@@ -4572,12 +4827,12 @@ class AdminStore extends ChangeNotifier {
           notifyListeners();
         }, onError: (Object _) {}),
       );
-      _staffSubs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Gift cards could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _staffSubs.add(db.collection('promo_codes').snapshots().listen((snap){promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList()..sort((x,y)=>x.code.compareTo(y.code));promoCodesFromFirestore=true;promoLoadError=null;notifyListeners();maybeAutoRepairDefaultPromos();},onError:(Object error){promoCodes=<PromoCode>[];promoLoadError='$error';lastError='Promo codes could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _staffSubs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Notifications could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _staffSubs.add(db.collection('customer_notifications').snapshots().listen((snap){customerNotifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Customer notifications could not load. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _staffSubs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Reviews could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
-      _staffSubs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){lastError='Referrals could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('gift_cards').snapshots().listen((snap){giftCards=snap.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){operationsError ??= 'Gift cards could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('promo_codes').snapshots().listen((snap){promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).toList()..sort((x,y)=>x.code.compareTo(y.code));promoCodesFromFirestore=true;promoLoadError=null;notifyListeners();maybeAutoRepairDefaultPromos();},onError:(Object error){promoCodes=<PromoCode>[];promoLoadError='$error';operationsError ??= 'Promo codes could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('notifications').snapshots().listen((snap){notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){operationsError ??= 'Notifications could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('customer_notifications').snapshots().listen((snap){customerNotifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){operationsError ??= 'Customer notifications could not load. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('reviews').snapshots().listen((snap){reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){operationsError ??= 'Reviews could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
+      _staffSubs.add(db.collection('referrals').snapshots().listen((snap){referrals=snap.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList()..sort((x,y)=>y.createdAt.compareTo(x.createdAt));notifyListeners();},onError:(Object error){operationsError ??= 'Referrals could not load from Firestore. Publish the updated firestore.rules in groceriesapps. $error';notifyListeners();}));
       // Operations (v27). Errors are surfaced once on the Operations
       // page (operationsError), not as a global banner, because the
       // updated rules for these collections may not be published yet.
