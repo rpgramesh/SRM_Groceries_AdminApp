@@ -61,7 +61,7 @@ class NewOrderAlertSound {
     gain.gain?.exponentialRampToValueAtTime(0.0001, startAt + duration);
     oscillator.connectNode(gain);
     gain.connectNode(context.destination!);
-    oscillator.start(startAt);
-    oscillator.stop(startAt + duration + 0.03);
+    oscillator.start2(startAt);
+    oscillator.stop2(startAt + duration + 0.03);
   }
 }
