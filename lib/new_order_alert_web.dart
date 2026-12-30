@@ -62,6 +62,6 @@ class NewOrderAlertSound {
     oscillator.connectNode(gain);
     gain.connectNode(context.destination!);
     oscillator.start2(startAt);
-    oscillator.stop2(startAt + duration + 0.03);
+    oscillator.stop(startAt + duration + 0.03);
   }
 }
