@@ -114,14 +114,27 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      // Every v2 order is tagged with its pickup branch.
+      // Checkout requires sign-in: a customer order must carry the
+      // signed-in customer's own uid (guest orders are no longer
+      // created; the app opens sign-in first and keeps the cart).
+      // Every order is tagged with its pickup branch.
       allow create: if request.resource.data.branchId in ['cobblebank', 'delahey']
-        && (request.resource.data.customerId == 'guest'
-        || (signedIn() && request.resource.data.customerId == request.auth.uid)
+        && ((signedIn() && request.resource.data.customerId == request.auth.uid)
         || isStaff());
       allow read: if isStaff()
         || (signedIn() && resource.data.customerId == request.auth.uid);
-      allow update: if isStaff();
+      // Staff manage orders. The owning customer may only record
+      // their verified Stripe payment / unpaid-order restore fields
+      // on their own order, never change items, total or owner.
+      allow update: if isStaff()
+        || (signedIn()
+          && resource.data.customerId == request.auth.uid
+          && request.resource.data.customerId == resource.data.customerId
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'paymentStatus', 'paymentReference',
+              'stripePaymentIntentId', 'amountPaid', 'paymentUpdatedAt',
+              'deductionsRestored', 'giftCardRestored',
+              'loyaltyRedeemRestored']));
       allow delete: if isManager();
     }
 
@@ -207,7 +220,17 @@ service cloud.firestore {
     match /promo_codes/{code} {
       allow read: if true;
       allow create, delete: if isStaff();
-      allow update: if isStaff() || (signedIn() && request.resource.data.usedCount == resource.data.usedCount + 1 && request.resource.data.code == resource.data.code && request.resource.data.percentOff == resource.data.percentOff && request.resource.data.amountOff == resource.data.amountOff && request.resource.data.isActive == resource.data.isActive);
+      // Signed-in checkout may only move usedCount by one (order
+      // placed +1, unpaid restore -1); every other promo field is
+      // staff-only. diff/get keep this working even when an older
+      // promo document is missing optional fields.
+      allow update: if isStaff() || (signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['usedCount'])
+        && (request.resource.data.usedCount
+            == resource.data.get('usedCount', 0) + 1
+          || request.resource.data.usedCount
+            == resource.data.get('usedCount', 0) - 1));
     }
     match /referrals/{id} {
       allow read: if isStaff() || (signedIn() && resource.data.friendId == request.auth.uid);
@@ -306,16 +329,9 @@ service cloud.firestore {
     match /staff_pin_credentials/{uid} {
       // Salted iterated PIN hashes only. Never public, never readable
       // by Staff role. Manager/Super Admin session verifies PIN
-      // unlock on the terminal; standalone front-page PIN login is
-      // verified by the trusted server (service account bypasses
-      // rules) which mints a Firebase custom token.
+      // unlock on the terminal; standalone PIN login needs a trusted
+      // server to verify and mint a Firebase custom token.
       allow read, create, update, delete: if isManager();
-    }
-
-    match /staff_pin_attempts/{uid} {
-      // PIN lockout counters. Server-only (service account bypasses
-      // rules); no client may read or reset its own lockout.
-      allow read, write: if false;
     }
   }
 }

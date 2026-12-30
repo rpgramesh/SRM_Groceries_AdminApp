@@ -1019,6 +1019,9 @@ class ShopOrder {
     this.substitutionPreference = 'allow_similar',
     this.stockDeducted = false,
     Map<String, int>? stockDeductedQty,
+    this.pickingOverrideReason,
+    this.pickingOverrideBy,
+    this.pickingOverrideAt,
   }) : stockDeductedQty = stockDeductedQty ?? <String, int>{};
 
   final String id;
@@ -1116,6 +1119,12 @@ class ShopOrder {
   /// back what was really taken.
   Map<String, int> stockDeductedQty;
 
+  /// Manager override when an order was marked ready/completed
+  /// before every unit was scan-picked. Reason is required.
+  String? pickingOverrideReason;
+  String? pickingOverrideBy;
+  String? pickingOverrideAt;
+
   Branch get branch => branchById(branchId);
 
   int get itemCount => items.fold(0, (sum, item) => sum + item.qty);
@@ -1163,6 +1172,9 @@ class ShopOrder {
             normalizeSubstitutionPreference(substitutionPreference),
         'stockDeducted': stockDeducted,
         'stockDeductedQty': stockDeductedQty,
+        'pickingOverrideReason': pickingOverrideReason,
+        'pickingOverrideBy': pickingOverrideBy,
+        'pickingOverrideAt': pickingOverrideAt,
       };
 
   factory ShopOrder.fromMap(String id, Map<String, dynamic> map) {
@@ -1252,6 +1264,9 @@ class ShopOrder {
           normalizeSubstitutionPreference(map['substitutionPreference']?.toString()),
       stockDeducted: map['stockDeducted'] == true,
       stockDeductedQty: deductedQty,
+      pickingOverrideReason: map['pickingOverrideReason']?.toString(),
+      pickingOverrideBy: map['pickingOverrideBy']?.toString(),
+      pickingOverrideAt: map['pickingOverrideAt']?.toString(),
     );
   }
 }

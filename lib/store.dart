@@ -2894,7 +2894,36 @@ class AdminStore extends ChangeNotifier {
         'loyaltyEarnReversed': order.loyaltyEarnReversed,
         'giftCardRestored': order.giftCardRestored,
         'deductionsRestored': order.deductionsRestored,
+        'pickingOverrideReason': order.pickingOverrideReason,
+        'pickingOverrideBy': order.pickingOverrideBy,
+        'pickingOverrideAt': order.pickingOverrideAt,
       };
+
+  /// Record a manager picking override on the order itself, so the
+  /// reason survives refresh and is visible to other staff.
+  Future<String?> savePickingOverride(
+    ShopOrder order, {
+    required String reason,
+    required int pickedUnits,
+    required int totalUnits,
+  }) async {
+    order.pickingOverrideReason = reason.trim();
+    order.pickingOverrideBy = _actor;
+    order.pickingOverrideAt = DateTime.now().toIso8601String();
+    notifyListeners();
+    return _write(
+      () => FirebaseFirestore.instance
+          .collection('orders')
+          .doc(order.id)
+          .set(<String, dynamic>{
+        'pickingOverrideReason': order.pickingOverrideReason,
+        'pickingOverrideBy': order.pickingOverrideBy,
+        'pickingOverrideAt': order.pickingOverrideAt,
+        'pickingPickedUnits': pickedUnits,
+        'pickingTotalUnits': totalUnits,
+      }, SetOptions(merge: true)),
+    );
+  }
 
   /// Apply loyalty for an order status change, once only per step:
   /// completed credits earn points (1 per A$1 paid by default);

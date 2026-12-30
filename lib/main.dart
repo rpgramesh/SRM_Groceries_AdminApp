@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -12,6 +13,7 @@ import 'admin_nav_icon.dart';
 import 'app_theme.dart';
 import 'barcode_labels_page.dart';
 import 'categories_page.dart';
+import 'desktop_support.dart';
 import 'firebase_options.dart';
 import 'import_page.dart';
 import 'models.dart';
@@ -79,6 +81,20 @@ class _AdminShellState extends State<AdminShell>
   String? selectedOrderId;
   bool mobileOrderDetail = false;
   final Map<String, Set<String>> pickedOrderItems = <String, Set<String>>{};
+
+  /// Scan-to-pick quantities: orderId -> itemKey -> units picked.
+  /// Persisted on this device; legacy checkbox picks count as the
+  /// full line quantity until a scan/stepper changes them.
+  final Map<String, Map<String, int>> pickedQtyByOrder =
+      <String, Map<String, int>>{};
+  final TextEditingController pickingScanController =
+      TextEditingController();
+  final FocusNode pickingScanFocus = FocusNode();
+  String? pickingScanMessage;
+  bool pickingScanOk = true;
+  String? pickingScanOrderId;
+  String? _lastPickScanCode;
+  DateTime? _lastPickScanAt;
   String branchFilter = 'all';
   String settingsBranchId = kDefaultBranchId;
   String productSearch = '';
@@ -105,6 +121,9 @@ class _AdminShellState extends State<AdminShell>
       final saved = prefs.getInt('kisaan_admin_tab') ?? 0;
       final picked = prefs.getStringList('kisaan_admin_picked_order_items') ??
           const <String>[];
+      final pickedQty =
+          prefs.getStringList('kisaan_admin_picked_qty_v2') ??
+              const <String>[];
       if (!mounted) return;
       setState(() {
         if (saved >= 0 && saved <= 8) tab = saved;
@@ -114,6 +133,17 @@ class _AdminShellState extends State<AdminShell>
           pickedOrderItems
               .putIfAbsent(entry.substring(0, split), () => <String>{})
               .add(entry.substring(split + 1));
+        }
+        for (final entry in pickedQty) {
+          final first = entry.indexOf('|');
+          final last = entry.lastIndexOf('|');
+          if (first <= 0 || last <= first) continue;
+          final qty = int.tryParse(entry.substring(last + 1)) ?? 0;
+          if (qty <= 0) continue;
+          pickedQtyByOrder
+              .putIfAbsent(
+                  entry.substring(0, first), () => <String, int>{})
+              [entry.substring(first + 1, last)] = qty;
         }
       });
     }, onError: (Object _) {});
@@ -1201,30 +1231,205 @@ class _AdminShellState extends State<AdminShell>
   String _pickedItemKey(OrderItem item, int index) =>
       '$index|${item.productId}|${item.name}|${item.unit}';
 
-  int _pickedCount(ShopOrder order) {
-    final picked = pickedOrderItems[order.id] ?? const <String>{};
+  int _pickedQtyFor(ShopOrder order, OrderItem item, int index) {
+    final key = _pickedItemKey(item, index);
+    final stored = pickedQtyByOrder[order.id]?[key];
+    if (stored != null) return stored.clamp(0, item.qty);
+    final legacy = pickedOrderItems[order.id] ?? const <String>{};
+    return legacy.contains(key) ? item.qty : 0;
+  }
+
+  int _pickedUnits(ShopOrder order) {
     final items = _pickingItems(order);
     var count = 0;
     for (var i = 0; i < items.length; i++) {
-      if (picked.contains(_pickedItemKey(items[i], i))) count++;
+      count += _pickedQtyFor(order, items[i], i);
     }
     return count;
   }
 
-  void _togglePickedItem(ShopOrder order, OrderItem item, int index) {
-    final key = _pickedItemKey(item, index);
-    setState(() {
-      final picked = pickedOrderItems.putIfAbsent(order.id, () => <String>{});
-      if (!picked.remove(key)) picked.add(key);
-      if (picked.isEmpty) pickedOrderItems.remove(order.id);
-    });
+  int _totalUnits(ShopOrder order) =>
+      order.items.fold(0, (sum, item) => sum + item.qty);
+
+  bool _allPicked(ShopOrder order) =>
+      _totalUnits(order) == 0 ||
+      _pickedUnits(order) >= _totalUnits(order);
+
+  void _persistPickedQty() {
     SharedPreferences.getInstance().then((prefs) {
       final entries = <String>[
-        for (final entry in pickedOrderItems.entries)
-          for (final itemKey in entry.value) '${entry.key}|$itemKey',
+        for (final entry in pickedQtyByOrder.entries)
+          for (final item in entry.value.entries)
+            if (item.value > 0)
+              '${entry.key}|${item.key}|${item.value}',
       ];
-      return prefs.setStringList('kisaan_admin_picked_order_items', entries);
+      return prefs.setStringList(
+          'kisaan_admin_picked_qty_v2', entries);
     }).catchError((Object _) => false);
+  }
+
+  void _setPickedQty(
+      ShopOrder order, OrderItem item, int index, int qty) {
+    final key = _pickedItemKey(item, index);
+    setState(() {
+      final map =
+          pickedQtyByOrder.putIfAbsent(order.id, () => <String, int>{});
+      map[key] = qty.clamp(0, item.qty);
+      // Quantity state supersedes the legacy checkbox for this line.
+      pickedOrderItems[order.id]?.remove(key);
+    });
+    _persistPickedQty();
+  }
+
+  void _showPickScanMessage(
+      ShopOrder order, String message, bool ok) {
+    setState(() {
+      pickingScanOrderId = order.id;
+      pickingScanMessage = message;
+      pickingScanOk = ok;
+    });
+    if (!ok) HapticFeedback.heavyImpact();
+  }
+
+  /// One scan = one unit. Matches manufacturer barcode, Kisaan KF
+  /// label code and carton code. Wrong/unknown/over-scanned items
+  /// warn and never change the picked quantity.
+  String _handlePickScan(ShopOrder order, String rawCode) {
+    final code = rawCode.trim();
+    if (code.isEmpty) return 'Scan or type a barcode first.';
+    final product = store.productByBarcode(code) ??
+        store.productByCartonBarcode(code);
+    if (product == null) {
+      final message =
+          'Wrong item: barcode $code is not recognised. '
+          'Nothing was picked.';
+      _showPickScanMessage(order, message, false);
+      return message;
+    }
+    final items = _pickingItems(order);
+    var matched = false;
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item.productId != product.id) continue;
+      matched = true;
+      final picked = _pickedQtyFor(order, item, i);
+      if (picked < item.qty) {
+        _setPickedQty(order, item, i, picked + 1);
+        final message =
+            'Picked ${picked + 1} of ${item.qty} x ${item.name}'
+            '${_allPicked(order) ? ' - all items picked.' : ''}';
+        _showPickScanMessage(order, message, true);
+        HapticFeedback.selectionClick();
+        return message;
+      }
+    }
+    final message = matched
+        ? 'Already fully picked: ${product.name}. '
+            'Extra scan ignored.'
+        : 'Wrong item: ${product.name} is not on order '
+            '${order.pickupCode}. Nothing was picked.';
+    _showPickScanMessage(order, message, false);
+    return message;
+  }
+
+  Future<void> _openPickingCamera(ShopOrder order) async {
+    if (!cameraScannerSupported) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => _PickingCameraSheet(
+        orderCode: order.pickupCode,
+        onCode: (code) => _handlePickScan(order, code),
+      ),
+    );
+    if (mounted) pickingScanFocus.requestFocus();
+  }
+
+  /// Ready/Complete gate: every unit scan-picked, or a manager
+  /// override with a reason saved on the order.
+  Future<void> _advanceOrder(ShopOrder order) async {
+    final next = _nextStatus(order.status);
+    final gated = next == 'ready' || next == 'completed';
+    if (!gated || _allPicked(order)) {
+      await store.setOrderStatus(order, next);
+      return;
+    }
+    final picked = _pickedUnits(order);
+    final total = _totalUnits(order);
+    if (!store.isManager) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.warning_amber,
+              color: Color(0xFFB45309), size: 40),
+          title: const Text('Not fully picked'),
+          content: Text(
+            'Only $picked of $total units are picked for '
+            '${order.pickupCode}. Scan the remaining items, or ask '
+            'a manager to override with a reason.',
+          ),
+          actions: <Widget>[
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Keep picking'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final reasonController = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Manager override'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Only $picked of $total units are picked for '
+              '${order.pickupCode}. Enter the reason to mark it '
+              '${_nextLabel(order.status).toLowerCase()} anyway. '
+              'The reason is saved on the order.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonController,
+              autofocus: true,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Override reason (required)',
+                hintText: 'e.g. Item out of stock, customer agreed',
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Keep picking'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = reasonController.text.trim();
+              if (value.isEmpty) return;
+              Navigator.of(dialogContext).pop(value);
+            },
+            child: const Text('Override and continue'),
+          ),
+        ],
+      ),
+    );
+    if (reason == null || reason.trim().isEmpty || !mounted) return;
+    await store.savePickingOverride(
+      order,
+      reason: reason,
+      pickedUnits: picked,
+      totalUnits: total,
+    );
+    await store.setOrderStatus(order, next);
   }
 
   bool _orderMatchesSearch(ShopOrder order) {
@@ -1361,7 +1566,9 @@ class _AdminShellState extends State<AdminShell>
               if (order.items.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 8),
                 LinearProgressIndicator(
-                  value: _pickedCount(order) / order.items.length,
+                  value: _totalUnits(order) == 0
+                      ? 0
+                      : _pickedUnits(order) / _totalUnits(order),
                   minHeight: 5,
                   borderRadius: BorderRadius.circular(999),
                   backgroundColor: const Color(0xFFEDE4CF),
@@ -1369,7 +1576,7 @@ class _AdminShellState extends State<AdminShell>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${_pickedCount(order)} / ${order.items.length} picked',
+                  '${_pickedUnits(order)} / ${_totalUnits(order)} units picked',
                   style: const TextStyle(
                     color: kMuted,
                     fontSize: 11.5,
@@ -1407,7 +1614,8 @@ class _AdminShellState extends State<AdminShell>
 
   Widget _orderDetail(ShopOrder order, {required bool mobile}) {
     final items = _pickingItems(order);
-    final picked = _pickedCount(order);
+    final picked = _pickedUnits(order);
+    final totalUnits = _totalUnits(order);
     final finished =
         order.status == 'completed' || order.status == 'cancelled';
     final substitution =
@@ -1461,10 +1669,7 @@ class _AdminShellState extends State<AdminShell>
                       )
                     else if (!finished)
                       FilledButton.icon(
-                        onPressed: () => store.setOrderStatus(
-                          order,
-                          _nextStatus(order.status),
-                        ),
+                        onPressed: () => _advanceOrder(order),
                         icon: const Icon(Icons.arrow_forward, size: 18),
                         label: Text(_nextLabel(order.status)),
                       ),
@@ -1602,7 +1807,7 @@ class _AdminShellState extends State<AdminShell>
                       style: TextStyle(color: kMuted, fontSize: 12.5),
                     ),
                     Text(
-                      '$picked / ${items.length} picked',
+                      '$picked / $totalUnits units picked',
                       style: const TextStyle(
                         color: kGreen,
                         fontWeight: FontWeight.w900,
@@ -1613,13 +1818,175 @@ class _AdminShellState extends State<AdminShell>
                 const SizedBox(height: 8),
                 if (items.isNotEmpty)
                   LinearProgressIndicator(
-                    value: picked / items.length,
+                    value: totalUnits == 0 ? 0 : picked / totalUnits,
                     minHeight: 7,
                     borderRadius: BorderRadius.circular(999),
                     backgroundColor: const Color(0xFFEDE4CF),
                     color: kGreen,
                   ),
                 const SizedBox(height: 12),
+                if (!finished && items.isNotEmpty) ...<Widget>[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF2F7F2),
+                      borderRadius: BorderRadius.circular(14),
+                      border:
+                          Border.all(color: const Color(0xFFE3D5B8)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Text(
+                          'Scan to pick',
+                          style: TextStyle(
+                            color: kGreen,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          cameraScannerSupported
+                              ? 'Scan each unit with the camera, USB '
+                                  'scanner, or type the barcode. '
+                                  'Wrong items warn and do not count.'
+                              : 'Scan each unit with the USB scanner '
+                                  'or type the barcode. Wrong items '
+                                  'warn and do not count.',
+                          style: const TextStyle(
+                              color: kMuted, fontSize: 12.5),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: TextField(
+                                controller: pickingScanController,
+                                focusNode: pickingScanFocus,
+                                decoration: const InputDecoration(
+                                  labelText:
+                                      'Barcode / QR (USB scanner)',
+                                  prefixIcon: Icon(
+                                      Icons.barcode_reader,
+                                      color: kGreen),
+                                  isDense: true,
+                                ),
+                                onSubmitted: (value) {
+                                  _handlePickScan(order, value);
+                                  pickingScanController.clear();
+                                  pickingScanFocus.requestFocus();
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              onPressed: () {
+                                _handlePickScan(order,
+                                    pickingScanController.text);
+                                pickingScanController.clear();
+                                pickingScanFocus.requestFocus();
+                              },
+                              child: const Text('Pick'),
+                            ),
+                            if (cameraScannerSupported) ...<Widget>[
+                              const SizedBox(width: 8),
+                              FilledButton.icon(
+                                onPressed: () =>
+                                    _openPickingCamera(order),
+                                icon: const Icon(
+                                    Icons.qr_code_scanner,
+                                    size: 18),
+                                label: const Text('Camera'),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (pickingScanOrderId == order.id &&
+                            pickingScanMessage != null) ...<Widget>[
+                          const SizedBox(height: 10),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: pickingScanOk
+                                  ? const Color(0xFFDDF3E4)
+                                  : const Color(0xFFFCE4E4),
+                              borderRadius:
+                                  BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                Icon(
+                                  pickingScanOk
+                                      ? Icons.check_circle
+                                      : Icons.warning_amber,
+                                  color: pickingScanOk
+                                      ? const Color(0xFF166534)
+                                      : const Color(0xFF991B1B),
+                                  size: 19,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    pickingScanMessage!,
+                                    style: TextStyle(
+                                      color: pickingScanOk
+                                          ? const Color(0xFF166534)
+                                          : const Color(0xFF991B1B),
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (!_allPicked(order))
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              store.isManager
+                                  ? 'Mark ready / Complete needs all '
+                                      'units picked, or your manager '
+                                      'override with a reason.'
+                                  : 'Mark ready / Complete needs all '
+                                      'units picked. Manual changes '
+                                      'need a manager.',
+                              style: const TextStyle(
+                                color: kMuted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (order.pickingOverrideReason != null &&
+                    order.pickingOverrideReason!.isNotEmpty) ...<Widget>[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF4D6),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Manager picking override: '
+                      '${order.pickingOverrideReason}'
+                      '${order.pickingOverrideBy == null ? '' : ' - ${order.pickingOverrideBy}'}',
+                      style: const TextStyle(
+                        color: Color(0xFF92400E),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (items.isEmpty)
                   const Text(
                     'No items on this order.',
@@ -1630,9 +1997,9 @@ class _AdminShellState extends State<AdminShell>
                     Builder(
                       builder: (context) {
                         final item = items[i];
-                        final isPicked = (pickedOrderItems[order.id] ??
-                                const <String>{})
-                            .contains(_pickedItemKey(item, i));
+                        final pickedQty =
+                            _pickedQtyFor(order, item, i);
+                        final isPicked = pickedQty >= item.qty;
                         final location = _orderItemLocation(order, item);
                         final locationMissing = location.contains('No aisle');
                         return Container(
@@ -1647,8 +2014,16 @@ class _AdminShellState extends State<AdminShell>
                           ),
                           child: CheckboxListTile(
                             value: isPicked,
-                            onChanged: (_) =>
-                                _togglePickedItem(order, item, i),
+                            // Manual override is manager-only; staff
+                            // pick by scanning each unit.
+                            onChanged: store.isManager && !finished
+                                ? (_) => _setPickedQty(
+                                      order,
+                                      item,
+                                      i,
+                                      isPicked ? 0 : item.qty,
+                                    )
+                                : null,
                             controlAffinity: ListTileControlAffinity.leading,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -1680,15 +2055,92 @@ class _AdminShellState extends State<AdminShell>
                                 ),
                               ],
                             ),
-                            subtitle: Text(
-                              location,
-                              style: TextStyle(
-                                color: locationMissing
-                                    ? const Color(0xFFB45309)
-                                    : kGreen,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                              ),
+                            subtitle: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  location,
+                                  style: TextStyle(
+                                    color: locationMissing
+                                        ? const Color(0xFFB45309)
+                                        : kGreen,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
+                                  children: <Widget>[
+                                    Container(
+                                      padding:
+                                          const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isPicked
+                                            ? const Color(0xFFDDF3E4)
+                                            : const Color(0xFFF3E8C8),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '$pickedQty / ${item.qty} picked',
+                                        style: TextStyle(
+                                          color: isPicked
+                                              ? const Color(0xFF166534)
+                                              : kGreen,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                    if (store.isManager &&
+                                        !finished) ...<Widget>[
+                                      IconButton(
+                                        tooltip:
+                                            'Manager: one less picked',
+                                        visualDensity:
+                                            VisualDensity.compact,
+                                        onPressed: pickedQty > 0
+                                            ? () => _setPickedQty(
+                                                  order,
+                                                  item,
+                                                  i,
+                                                  pickedQty - 1,
+                                                )
+                                            : null,
+                                        icon: const Icon(
+                                            Icons.remove_circle_outline,
+                                            size: 20),
+                                      ),
+                                      IconButton(
+                                        tooltip:
+                                            'Manager: one more picked',
+                                        visualDensity:
+                                            VisualDensity.compact,
+                                        onPressed:
+                                            pickedQty < item.qty
+                                                ? () => _setPickedQty(
+                                                      order,
+                                                      item,
+                                                      i,
+                                                      pickedQty + 1,
+                                                    )
+                                                : null,
+                                        icon: const Icon(
+                                            Icons.add_circle_outline,
+                                            size: 20),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -1787,10 +2239,7 @@ class _AdminShellState extends State<AdminShell>
                       )
                     else if (!finished)
                       FilledButton.icon(
-                        onPressed: () => store.setOrderStatus(
-                          order,
-                          _nextStatus(order.status),
-                        ),
+                        onPressed: () => _advanceOrder(order),
                         icon: const Icon(Icons.arrow_forward, size: 18),
                         label: Text(_nextLabel(order.status)),
                       ),
@@ -5567,6 +6016,127 @@ class _AdminShellState extends State<AdminShell>
           ),
         ),
       ],
+    );
+  }
+}
+
+
+/// Continuous camera scan-to-pick sheet. Each accepted scan adds
+/// one unit; wrong/unknown items show the warning in the sheet and
+/// the camera keeps running for the next unit.
+class _PickingCameraSheet extends StatefulWidget {
+  const _PickingCameraSheet({
+    required this.orderCode,
+    required this.onCode,
+  });
+
+  final String orderCode;
+  final String Function(String code) onCode;
+
+  @override
+  State<_PickingCameraSheet> createState() =>
+      _PickingCameraSheetState();
+}
+
+class _PickingCameraSheetState extends State<_PickingCameraSheet> {
+  final MobileScannerController _controller =
+      MobileScannerController();
+  String? _message;
+  bool _ok = true;
+  String? _lastCode;
+  DateTime? _lastAt;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _detect(BarcodeCapture capture) {
+    for (final barcode in capture.barcodes) {
+      final value = barcode.rawValue;
+      if (value == null || value.trim().isEmpty) continue;
+      final now = DateTime.now();
+      // Same code held in view must not count many times; move it
+      // away and back (or wait) to scan the next identical unit.
+      if (_lastCode == value.trim() &&
+          _lastAt != null &&
+          now.difference(_lastAt!) <
+              const Duration(milliseconds: 1600)) {
+        return;
+      }
+      _lastCode = value.trim();
+      _lastAt = now;
+      final message = widget.onCode(value);
+      if (!mounted) return;
+      setState(() {
+        _message = message;
+        _ok = message.startsWith('Picked');
+      });
+      break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            'Scan to pick - ${widget.orderCode}',
+            style: const TextStyle(
+              color: kGreen,
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Scan each unit once. Wrong items warn and do not count.',
+            style: TextStyle(color: kMuted, fontSize: 12.5),
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              height: 300,
+              child: MobileScanner(
+                controller: _controller,
+                onDetect: _detect,
+              ),
+            ),
+          ),
+          if (_message != null) ...<Widget>[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: _ok
+                    ? const Color(0xFFDDF3E4)
+                    : const Color(0xFFFCE4E4),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Text(
+                _message!,
+                style: TextStyle(
+                  color: _ok
+                      ? const Color(0xFF166534)
+                      : const Color(0xFF991B1B),
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Done scanning'),
+          ),
+        ],
+      ),
     );
   }
 }
