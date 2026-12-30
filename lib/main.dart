@@ -638,6 +638,7 @@ class _AdminShellState extends State<AdminShell>
   }
 
   Widget _adminBottomNav() {
+    final mobileNav = MediaQuery.sizeOf(context).width < 700;
     final stockBadge =
         store.lowStockCountFor('all') + store.outOfStockCountFor('all');
     final items = <({String label, String emoji, List<Color> colors, int badge})>[
@@ -654,15 +655,15 @@ class _AdminShellState extends State<AdminShell>
     return SafeArea(
       top: false,
       child: SizedBox(
-        height: 88,
+        height: mobileNav ? 82 : 88,
         child: Stack(
           clipBehavior: Clip.none,
           children: <Widget>[
             Positioned(
-              left: 8,
-              right: 8,
-              bottom: 6,
-              top: 24,
+              left: mobileNav ? 4 : 8,
+              right: mobileNav ? 4 : 8,
+              bottom: mobileNav ? 4 : 6,
+              top: mobileNav ? 20 : 24,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -684,16 +685,25 @@ class _AdminShellState extends State<AdminShell>
                         onTap: () => _selectTab(i),
                         borderRadius: BorderRadius.circular(20),
                         child: SizedBox(
-                          height: 88,
+                          height: mobileNav ? 82 : 88,
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: <Widget>[
                               AnimatedContainer(
                                 duration: const Duration(milliseconds: 260),
                                 curve: Curves.easeOutCubic,
-                                width: tab == i ? 52 : 38,
-                                height: tab == i ? 52 : 34,
-                                transform: Matrix4.translationValues(0, tab == i ? -10 : 0, 0),
+                                width: tab == i
+                                    ? (mobileNav ? 46 : 52)
+                                    : (mobileNav ? 36 : 38),
+                                height: tab == i
+                                    ? (mobileNav ? 46 : 52)
+                                    : (mobileNav ? 32 : 34),
+                                transform: Matrix4.translationValues(
+                                    0,
+                                    tab == i
+                                        ? (mobileNav ? -8 : -10)
+                                        : 0,
+                                    0),
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
@@ -712,9 +722,16 @@ class _AdminShellState extends State<AdminShell>
                                   alignment: Alignment.center,
                                   children: <Widget>[
                                     if (tab == i)
-                                      Text(items[i].emoji, style: const TextStyle(fontSize: 25, height: 1))
+                                      Text(items[i].emoji,
+                                          style: TextStyle(
+                                              fontSize:
+                                                  mobileNav ? 22 : 25,
+                                              height: 1))
                                     else
-                                      AdminColorIcon(emoji: items[i].emoji, colors: items[i].colors),
+                                      AdminColorIcon(
+                                          emoji: items[i].emoji,
+                                          colors: items[i].colors,
+                                          compact: mobileNav),
                                     if (items[i].badge > 0)
                                       Positioned(
                                         right: tab == i ? -8 : -10,
@@ -737,17 +754,29 @@ class _AdminShellState extends State<AdminShell>
                                   ],
                                 ),
                               ),
-                              AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 220),
-                                style: TextStyle(
-                                  color: tab == i ? kGreen : kMuted,
-                                  fontSize: 10,
-                                  height: 1,
-                                  fontWeight: tab == i ? FontWeight.w900 : FontWeight.w700,
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: mobileNav ? 1 : 2),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: AnimatedDefaultTextStyle(
+                                    duration:
+                                        const Duration(milliseconds: 220),
+                                    style: TextStyle(
+                                      color: tab == i ? kGreen : kMuted,
+                                      fontSize: mobileNav ? 9 : 10,
+                                      height: 1,
+                                      fontWeight: tab == i
+                                          ? FontWeight.w900
+                                          : FontWeight.w700,
+                                    ),
+                                    child: Text(items[i].label,
+                                        maxLines: 1,
+                                        softWrap: false),
+                                  ),
                                 ),
-                                child: Text(items[i].label, maxLines: 1, overflow: TextOverflow.ellipsis),
                               ),
-                              const SizedBox(height: 9),
+                              SizedBox(height: mobileNav ? 7 : 9),
                             ],
                           ),
                         ),
@@ -2007,6 +2036,9 @@ class _AdminShellState extends State<AdminShell>
   /// and the scan box staff use at the counter before completing.
   Widget _pickupQrPanel(ShopOrder order, {required bool finished}) {
     final verified = order.pickupVerified;
+    if (MediaQuery.sizeOf(context).width < 700) {
+      return _pickupQrPanelMobile(order, finished: finished);
+    }
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -2177,6 +2209,220 @@ class _AdminShellState extends State<AdminShell>
     );
   }
 
+  /// Mobile-only pickup QR panel. The desktop panel above is unchanged;
+  /// this compact version keeps the scan field, Verify button and camera
+  /// button inside the card on phone widths.
+  Widget _pickupQrPanelMobile(ShopOrder order,
+      {required bool finished}) {
+    final verified = order.pickupVerified;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: verified
+            ? const Color(0xFFEFF8F0)
+            : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: verified
+              ? const Color(0xFFB7DFC0)
+              : const Color(0xFFE3D5B8),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(9),
+                  border:
+                      Border.all(color: const Color(0xFFE3D5B8)),
+                ),
+                child: QrImageView(
+                  data: order.pickupQrPayload,
+                  size: 72,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Icon(
+                          verified
+                              ? Icons.verified
+                              : Icons.qr_code_scanner,
+                          size: 18,
+                          color: verified
+                              ? const Color(0xFF166534)
+                              : kGreen,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            verified
+                                ? 'Pickup verified'
+                                : 'Pickup QR',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: kGreen,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      order.pickupCode,
+                      style: const TextStyle(
+                        color: kGreen,
+                        fontSize: 19,
+                        height: 1.05,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      order.customerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            verified
+                ? 'Verified by ${order.pickupVerifiedBy ?? 'staff'}'
+                    '${order.pickupVerifiedAt == null ? '' : ' at ${order.pickupVerifiedAt}'}.'
+                : 'Scan the customer QR, or type ${order.pickupCode}, '
+                    'before Complete pickup.',
+            style: const TextStyle(
+                color: kMuted, fontSize: 12, height: 1.25),
+          ),
+          if (!finished) ...<Widget>[
+            const SizedBox(height: 9),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    controller: pickupScanController,
+                    focusNode: pickupScanFocus,
+                    decoration: const InputDecoration(
+                      labelText: 'Scan / type code',
+                      prefixIcon: Icon(Icons.qr_code_scanner,
+                          color: kGreen, size: 19),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 12),
+                    ),
+                    onSubmitted: (value) {
+                      _handlePickupScan(value, expected: order);
+                      pickupScanController.clear();
+                      pickupScanFocus.requestFocus();
+                    },
+                  ),
+                ),
+                const SizedBox(width: 7),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 13, vertical: 12),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () {
+                    _handlePickupScan(
+                      pickupScanController.text,
+                      expected: order,
+                    );
+                    pickupScanController.clear();
+                    pickupScanFocus.requestFocus();
+                  },
+                  child: const Text('Verify'),
+                ),
+                if (cameraScannerSupported) ...<Widget>[
+                  const SizedBox(width: 7),
+                  IconButton.filled(
+                    tooltip: 'Camera scan',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(42, 42),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize:
+                          MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () =>
+                        _openPickupCamera(expected: order),
+                    icon: const Icon(Icons.camera_alt_outlined,
+                        size: 20),
+                  ),
+                ],
+              ],
+            ),
+          ],
+          if (pickupScanOrderId == order.id &&
+              pickupScanMessage != null) ...<Widget>[
+            const SizedBox(height: 9),
+            Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: pickupScanOk
+                    ? const Color(0xFFDDF3E4)
+                    : const Color(0xFFFCE4E4),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    pickupScanOk
+                        ? Icons.check_circle
+                        : Icons.warning_amber,
+                    color: pickupScanOk
+                        ? const Color(0xFF166534)
+                        : const Color(0xFF991B1B),
+                    size: 18,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      pickupScanMessage!,
+                      style: TextStyle(
+                        color: pickupScanOk
+                            ? const Color(0xFF166534)
+                            : const Color(0xFF991B1B),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _orderDetail(ShopOrder order, {required bool mobile}) {
     final items = _pickingItems(order);
     final picked = _pickedUnits(order);
@@ -2185,8 +2431,9 @@ class _AdminShellState extends State<AdminShell>
         order.status == 'completed' || order.status == 'cancelled';
     final substitution =
         substitutionPreferenceLabel(order.substitutionPreference);
+    final phone = MediaQuery.sizeOf(context).width < 700;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(phone ? 10 : 16),
       children: <Widget>[
         if (mobile) ...<Widget>[
           Align(
@@ -2202,7 +2449,7 @@ class _AdminShellState extends State<AdminShell>
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: EdgeInsets.all(phone ? 11 : 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -4839,6 +5086,7 @@ class _AdminShellState extends State<AdminShell>
   }
 
   Widget _offersPage() {
+    final phone = MediaQuery.sizeOf(context).width < 700;
     return Scaffold(
       backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
@@ -4855,9 +5103,11 @@ class _AdminShellState extends State<AdminShell>
               message: 'Add a store offer for the Customer app home page.',
             )
           : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+              padding: EdgeInsets.fromLTRB(
+                  phone ? 10 : 16, phone ? 10 : 16, phone ? 10 : 16, 96),
               itemCount: store.offers.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              separatorBuilder: (_, __) =>
+                  SizedBox(height: phone ? 9 : 12),
               itemBuilder: (context, index) {
                 final offer = store.offers[index];
                 final offerProducts = store.products
@@ -4865,6 +5115,190 @@ class _AdminShellState extends State<AdminShell>
                     .toList();
                 final firstOfferProduct =
                     offerProducts.isEmpty ? null : offerProducts.first;
+                if (phone) {
+                  final meta = <String>[
+                    if (offer.priceLabel.isNotEmpty)
+                      'Offer price: ${offer.priceLabel}',
+                    branchNamesLabel(offer.branchIds),
+                    offer.scheduleStatusLabel,
+                    offer.endLabel,
+                    if (offer.isSample) 'Extracted/sample',
+                  ];
+                  return Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 11, 12, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              ProductThumb(
+                                product: firstOfferProduct,
+                                imageUrl:
+                                    offer.effectiveCustomImageUrl,
+                                imageAsset: offer.imageAsset,
+                                name: firstOfferProduct?.name ??
+                                    offer.title,
+                                category:
+                                    firstOfferProduct?.category,
+                                size: 44,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    offer.title,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      height: 1.15,
+                                      fontWeight: FontWeight.w900,
+                                      color: kGreen,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              SizedBox(
+                                width: 48,
+                                height: 34,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Switch(
+                                    value: offer.isActive,
+                                    activeThumbColor: kGreen,
+                                    onChanged: (value) async {
+                                      final old = offer.isActive;
+                                      offer.isActive = value;
+                                      final error =
+                                          await store.saveOffer(offer,
+                                              isNew: false);
+                                      if (error != null) {
+                                        offer.isActive = old;
+                                        if (mounted) {
+                                          setState(() {});
+                                          _adminSnack(
+                                              'Offer NOT saved: $error');
+                                        }
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (offer.detail.trim().isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 8),
+                            Text(
+                              offer.detail,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                height: 1.3,
+                                color: kMuted,
+                              ),
+                            ),
+                          ],
+                          if (offer.productNames.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 7),
+                            Text.rich(
+                              TextSpan(
+                                children: <InlineSpan>[
+                                  const TextSpan(
+                                    text: 'Products: ',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      color: kGreen,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                      text: offer.productNames
+                                          .join(', ')),
+                                ],
+                              ),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                height: 1.3,
+                                color: kMuted,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 9),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: <Widget>[
+                              for (final label in meta)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF7F3EF),
+                                    borderRadius:
+                                        BorderRadius.circular(999),
+                                    border: Border.all(
+                                        color:
+                                            const Color(0xFFE3D5B8)),
+                                  ),
+                                  child: Text(
+                                    label,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      height: 1.1,
+                                      fontWeight: FontWeight.w800,
+                                      color: kGreen,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: OfferCountdown(
+                                  offer: offer,
+                                  compact: true,
+                                  onBoundary: () {
+                                    if (mounted) setState(() {});
+                                  },
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Edit',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                    minWidth: 38, minHeight: 38),
+                                onPressed: () => _editOffer(offer),
+                                icon: const Icon(Icons.edit_outlined),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                    minWidth: 38, minHeight: 38),
+                                onPressed: () async {
+                                  final error =
+                                      await store.deleteOffer(offer);
+                                  if (error != null && mounted) {
+                                    _adminSnack(
+                                        'Offer NOT deleted: $error');
+                                  }
+                                },
+                                icon:
+                                    const Icon(Icons.delete_outline),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
                 return Card(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
