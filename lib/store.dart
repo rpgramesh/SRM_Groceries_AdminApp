@@ -1554,6 +1554,17 @@ class AdminStore extends ChangeNotifier {
   static const String _sampleModeKey = 'kisaan_admin_sample_mode';
   static const String _trustedTerminalKey = 'kisaan_admin_trusted_terminal';
   static const String _pinLoginUidKey = 'kisaan_admin_pin_login_uid';
+  static const String _manualOperatorLockUidKey =
+      'kisaan_admin_manual_operator_lock_uid';
+
+  /// Web sessions must survive refresh and browser reopen for PIN,
+  /// email, Google and Facebook alike. Set LOCAL immediately before
+  /// every sign-in as well as at startup, so a session created after
+  /// any persistence change is never session-only.
+  Future<void> _ensurePersistentAuth() async {
+    if (!kIsWeb || !kFirebaseConfigured) return;
+    await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+  }
 
   Map<String, dynamic> _trustedStaffMap(StaffMemberView member) =>
       <String, dynamic>{
@@ -1595,12 +1606,11 @@ class AdminStore extends ChangeNotifier {
       final current = user;
       trustedSessionExpired =
           trustedTerminal && (current == null || current.uid != trustedManagerUid);
-      if (trustedTerminal &&
-          current?.uid == trustedManagerUid &&
-          trustedPinStaff.isNotEmpty &&
-          !_terminalUnlockedThisSession) {
+      if (prefs.getString(_manualOperatorLockUidKey) != null) {
         operatorLocked = true;
       }
+      // Refresh/reopen keeps the signed-in manager session open.
+      // Only an explicit manual Lock (persisted separately) locks.
       notifyListeners();
     } catch (_) {
       // A damaged local record must never grant access; manager
@@ -1640,13 +1650,9 @@ class AdminStore extends ChangeNotifier {
   }
 
   void _maybeLockTrustedTerminal() {
-    if (trustedTerminal &&
-        authenticatedIsManager &&
-        trustedManagerUid == _authUid &&
-        !_terminalUnlockedThisSession &&
-        trustedPinStaff.isNotEmpty) {
-      operatorLocked = true;
-    }
+    // Deliberately no auto-lock on refresh/reopen: maintaining the
+    // session is the requested behaviour. Manual Lock still works
+    // and is persisted until a staff PIN unlocks it.
   }
 
   Future<void> _authorizeTrustedTerminal({required bool freshSignIn}) async {
@@ -1659,11 +1665,12 @@ class AdminStore extends ChangeNotifier {
     if (staffMembers.isNotEmpty) {
       trustedStaffMembers = List<StaffMemberView>.from(staffMembers);
     }
+    _terminalUnlockedThisSession = true;
     if (freshSignIn) {
-      _terminalUnlockedThisSession = true;
       operatorLocked = false;
-    } else {
-      _maybeLockTrustedTerminal();
+      SharedPreferences.getInstance()
+          .then((prefs) => prefs.remove(_manualOperatorLockUidKey))
+          .catchError((Object _) => false);
     }
     await _saveTrustedTerminal();
     notifyListeners();
@@ -1793,23 +1800,21 @@ class AdminStore extends ChangeNotifier {
               return;
             }
             if (restoredSession) {
-              // Standalone PIN sessions do not silently restore:
-              // reopening Admin returns to the front PIN page so
-              // the next staff member selects their own name.
+              // Maintain every signed-in session across refresh and
+              // reopen: standalone PIN, email, Google and Facebook
+              // all restore straight to Admin. The only exception
+              // is an explicit manual Lock by that same manager,
+              // which stays locked until a staff PIN unlocks it.
+              operatorLocked = false;
+              _terminalUnlockedThisSession = true;
               try {
                 final prefs = await SharedPreferences.getInstance();
-                if (prefs.getString(_pinLoginUidKey) == authUser.uid) {
-                  await prefs.remove(_pinLoginUidKey);
-                  await FirebaseAuth.instance.signOut();
-                  return;
+                if (prefs.getString(_manualOperatorLockUidKey) ==
+                    authUser.uid) {
+                  operatorLocked = true;
+                  _terminalUnlockedThisSession = false;
                 }
               } catch (_) {}
-            }
-            if (restoredSession &&
-                trustedTerminal &&
-                trustedManagerUid == authUser.uid &&
-                trustedPinStaff.isNotEmpty) {
-              operatorLocked = true;
             }
             final sameUser = _authUid == authUser.uid && staffRole != null;
             _authUid = authUser.uid;
@@ -1825,10 +1830,32 @@ class AdminStore extends ChangeNotifier {
             checkingAccess = true;
             notifyListeners();
             await _applyCachedStaffProfile(authUser.uid);
-            final error = await _checkStaffRole(
+            var error = await _checkStaffRole(
               _providerForUser(authUser),
               restored: restoredSession,
             );
+            // A transient Firestore failure during restore must not
+            // drop a signed-in staff member onto sign-in. Keep the
+            // restoring screen and retry; definitive no-access is
+            // handled inside _checkStaffRole (it signs out).
+            for (var attempt = 0;
+                restoredSession &&
+                    error != null &&
+                    staffRole == null &&
+                    FirebaseAuth.instance.currentUser?.uid ==
+                        authUser.uid &&
+                    attempt < 4;
+                attempt++) {
+              authRestoring = true;
+              notifyListeners();
+              await Future<void>.delayed(
+                  Duration(seconds: 2 * (attempt + 1)));
+              if (_disposed) return;
+              error = await _checkStaffRole(
+                _providerForUser(authUser),
+                restored: true,
+              );
+            }
             if (error != null && staffRole != null) {
               // Transient Firestore failure with a verified cache:
               // stay on Home, surface the error, retry next restart.
@@ -2133,6 +2160,7 @@ class AdminStore extends ChangeNotifier {
     checkingAccess = true;
     notifyListeners();
     try {
+      await _ensurePersistentAuth();
       if (kIsWeb) {
         // Web: Firebase popup uses the Firebase project's Google
         // provider directly. google_sign_in on web would need a
@@ -2177,6 +2205,7 @@ class AdminStore extends ChangeNotifier {
     checkingAccess = true;
     notifyListeners();
     try {
+      await _ensurePersistentAuth();
       final provider = FacebookAuthProvider()
         ..addScope('email')
         ..addScope('public_profile');
@@ -2203,6 +2232,7 @@ class AdminStore extends ChangeNotifier {
     checkingAccess = true;
     notifyListeners();
     try {
+      await _ensurePersistentAuth();
       await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
@@ -2318,6 +2348,7 @@ class AdminStore extends ChangeNotifier {
       authProviderLabel = 'pin';
       activeOperator = null;
       operatorLocked = false;
+      await _ensurePersistentAuth();
       await FirebaseAuth.instance.signInWithCustomToken(customToken);
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid != null) {
@@ -2326,6 +2357,10 @@ class AdminStore extends ChangeNotifier {
           await prefs.setString(_pinLoginUidKey, uid);
         } catch (_) {}
       }
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_manualOperatorLockUidKey);
+      } catch (_) {}
       return await _checkStaffRole('pin');
     } catch (error) {
       return 'PIN sign-in failed: $error';
@@ -2674,6 +2709,12 @@ class AdminStore extends ChangeNotifier {
     }
     _terminalUnlockedThisSession = false;
     operatorLocked = true;
+    final uid = _authUid;
+    if (uid != null) {
+      SharedPreferences.getInstance()
+          .then((prefs) => prefs.setString(_manualOperatorLockUidKey, uid))
+          .catchError((Object _) => false);
+    }
     notifyListeners();
     return null;
   }
@@ -2753,6 +2794,10 @@ class AdminStore extends ChangeNotifier {
     operatorLocked = false;
     _terminalUnlockedThisSession = true;
     trustedSessionExpired = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_manualOperatorLockUidKey);
+    } catch (_) {}
     await _authorizeTrustedTerminal(freshSignIn: true);
     notifyListeners();
     return null;
@@ -2761,6 +2806,9 @@ class AdminStore extends ChangeNotifier {
   void clearOperator() {
     activeOperator = null;
     operatorLocked = false;
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.remove(_manualOperatorLockUidKey))
+        .catchError((Object _) => false);
     notifyListeners();
   }
 
@@ -2779,6 +2827,7 @@ class AdminStore extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_sampleModeKey);
       await prefs.remove(_pinLoginUidKey);
+      await prefs.remove(_manualOperatorLockUidKey);
     } catch (_) {}
     if (kFirebaseConfigured) {
       try {
