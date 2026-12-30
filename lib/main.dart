@@ -402,36 +402,33 @@ class _AdminShellState extends State<AdminShell>
           ),
           _settingsPage(),
         ];
+        final screenWidth = MediaQuery.sizeOf(context).width;
+        final compactHeader = screenWidth < 760;
         return Listener(
           behavior: HitTestBehavior.translucent,
           onPointerDown: (_) => _unlockSoundFromGesture(),
           child: Scaffold(
           appBar: AppBar(
             toolbarHeight: 64,
-            title: const Row(
+            titleSpacing: compactHeader ? 8 : 16,
+            title: Row(
               children: <Widget>[
-                KisaanLogo(compact: true, onDark: true),
-                SizedBox(width: 10),
+                const KisaanLogo(compact: true, onDark: true),
+                if (screenWidth >= 560) ...<Widget>[
+                  const SizedBox(width: 10),
+                  const Text(
+                    'Admin',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        'Admin',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 16,
-                        ),
-                      ),
-                      Text(
-                        'Cobblebank + Delahey management',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            TextStyle(fontSize: 11, color: Color(0xFFF3E8C8)),
-                      ),
-                    ],
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: _headerBranchSelector(compact: compactHeader),
                   ),
                 ),
               ],
@@ -832,23 +829,107 @@ class _AdminShellState extends State<AdminShell>
     );
   }
 
-  Widget _branchFilterChips() {
+  Widget _headerBranchSelector({required bool compact}) {
     const options = <(String, String)>[
       ('all', 'All branches'),
       ('cobblebank', 'Cobblebank'),
       ('delahey', 'Delahey'),
     ];
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: <Widget>[
-        for (final option in options)
-          ChoiceChip(
-            label: Text(option.$2),
-            selected: branchFilter == option.$1,
-            onSelected: (_) => setState(() => branchFilter = option.$1),
+    final selectedLabel = options
+        .firstWhere((option) => option.$1 == branchFilter)
+        .$2;
+    if (compact) {
+      return PopupMenuButton<String>(
+        tooltip: 'Select branch',
+        initialValue: branchFilter,
+        onSelected: (value) => setState(() => branchFilter = value),
+        itemBuilder: (context) => <PopupMenuEntry<String>>[
+          for (final option in options)
+            PopupMenuItem<String>(
+              value: option.$1,
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    branchFilter == option.$1
+                        ? Icons.check_circle
+                        : Icons.storefront_outlined,
+                    size: 18,
+                    color: kGreen,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(option.$2),
+                ],
+              ),
+            ),
+        ],
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: kGold.withValues(alpha: 0.65)),
           ),
-      ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Icon(Icons.storefront_outlined, size: 17, color: kGold),
+              const SizedBox(width: 5),
+              Text(
+                branchFilter == 'all' ? 'All' : selectedLabel,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const Icon(Icons.arrow_drop_down, size: 18, color: Colors.white),
+            ],
+          ),
+        ),
+      );
+    }
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: kGold.withValues(alpha: 0.65)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (final option in options)
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => setState(() => branchFilter = option.$1),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: branchFilter == option.$1
+                        ? kGold
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    option.$2,
+                    style: TextStyle(
+                      color:
+                          branchFilter == option.$1 ? kGreen : Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -857,23 +938,6 @@ class _AdminShellState extends State<AdminShell>
     return ListView(
       padding: const EdgeInsets.all(12),
       children: <Widget>[
-        _branchFilterChips(),
-        const SizedBox(height: 8),
-        for (final branch in kBranches)
-          if (branchFilter == 'all' || branchFilter == branch.id)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Text(
-                '${branch.name}: '
-                '${store.settingsFor(branch.id).openNow ? 'open now' : 'closed now'} '
-                '- ${branch.address} - ${branch.hoursLabel}',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-        const SizedBox(height: 6),
         LayoutBuilder(
           builder: (context, constraints) {
             final columns = constraints.maxWidth >= 1100
@@ -2917,7 +2981,6 @@ class _AdminShellState extends State<AdminShell>
                       ),
                     ],
                   ),
-                  _branchFilterChips(),
                   FilledButton.icon(
                     onPressed: _openGlobalPickupScan,
                     icon: const Icon(Icons.qr_code_scanner, size: 18),
@@ -3289,14 +3352,7 @@ class _AdminShellState extends State<AdminShell>
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _branchFilterChips(),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: TextField(
               onChanged: (value) => setState(() => productSearch = value),
               decoration: const InputDecoration(
@@ -4570,7 +4626,6 @@ class _AdminShellState extends State<AdminShell>
               runSpacing: 7,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
-                _branchFilterChips(),
                 OutlinedButton.icon(
                   onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ImportPage(store: store))),
                   icon: const Icon(Icons.receipt_long_outlined, size: 17),
@@ -5842,8 +5897,6 @@ class _AdminShellState extends State<AdminShell>
           style: const TextStyle(color: kMuted),
         ),
         const SizedBox(height: 12),
-        _branchFilterChips(),
-        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
           runSpacing: 8,
