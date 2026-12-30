@@ -563,26 +563,26 @@ class _AdminShellState extends State<AdminShell>
                                 '${member.roleLabel} - ${member.branchLabel}'),
                             trailing: const Icon(Icons.lock_outline),
                             onTap: () async {
+                              // Auto-unlock on the last PIN digit;
+                              // wrong PIN clears with an error in
+                              // the dialog, no Continue tap.
                               final pin = await showPinKeypadDialog(
                                 context,
                                 title: 'Enter PIN',
                                 subtitle:
-                                    'Enter ${member.name} 4 to 6 digit PIN.',
+                                    'Enter ${member.name} PIN. It unlocks '
+                                    'automatically - no Continue needed.',
+                                expectedLength: member.pinLength,
+                                onVerify: (entered) =>
+                                    store.unlockOperator(member, entered),
                               );
                               if (pin == null || !mounted) return;
-                              final error =
-                                  await store.unlockOperator(member, pin);
-                              if (!mounted) return;
-                              if (error != null) {
-                                _adminSnack(error);
-                              } else {
-                                if (member.branchIds.length == 1) {
-                                  setState(() =>
-                                      branchFilter = member.branchIds.first);
-                                }
-                                _adminSnack(
-                                    'Welcome ${member.name} - ${member.roleLabel}');
+                              if (member.branchIds.length == 1) {
+                                setState(() =>
+                                    branchFilter = member.branchIds.first);
                               }
+                              _adminSnack(
+                                  'Welcome ${member.name} - ${member.roleLabel}');
                             },
                           ),
                         ),

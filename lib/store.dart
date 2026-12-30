@@ -1564,6 +1564,7 @@ class AdminStore extends ChangeNotifier {
         'branchIds': member.branchIds,
         'active': member.active,
         'pinSet': member.pinSet,
+        'pinLength': member.pinLength,
       };
 
   Future<void> _loadTrustedTerminal() async {
@@ -2255,6 +2256,12 @@ class AdminStore extends ChangeNotifier {
                         : <String>[],
                     active: true,
                     pinSet: true,
+                    pinLength: (entry['pinLength'] as num?)?.toInt() !=
+                                null &&
+                            (entry['pinLength'] as num).toInt() >= 4 &&
+                            (entry['pinLength'] as num).toInt() <= 6
+                        ? (entry['pinLength'] as num).toInt()
+                        : null,
                   );
                 })
                 .where((member) => member.id.isNotEmpty && member.name.isNotEmpty)
@@ -2346,6 +2353,9 @@ class AdminStore extends ChangeNotifier {
     return <String, dynamic>{
       'algorithm': 'sha256-iterated',
       'iterations': iterations,
+      // Length only, so the keypad can auto-verify on the last
+      // digit. The PIN itself is never stored.
+      'pinLength': pin.trim().length,
       'salt': base64Encode(salt),
       'hash': base64Encode(digest),
       'updatedAt': DateTime.now().toUtc().toIso8601String(),
@@ -2421,6 +2431,7 @@ class AdminStore extends ChangeNotifier {
         branchIds: branchIds,
         active: active,
         pinSet: pin.isNotEmpty,
+        pinLength: pin.isEmpty ? null : pin.trim().length,
       );
       staffMembers = <StaffMemberView>[
         member,
@@ -2516,6 +2527,9 @@ class AdminStore extends ChangeNotifier {
       branchIds: branchIds.where(kAllBranchIds.contains).toList(),
       active: active,
       pinSet: pin.isNotEmpty || (existing?.pinSet ?? false),
+      pinLength: pin.isNotEmpty
+          ? pin.trim().length
+          : existing?.pinLength,
     );
     if (enteredSampleMode || !kFirebaseConfigured) {
       staffMembers = <StaffMemberView>[
@@ -2540,6 +2554,7 @@ class AdminStore extends ChangeNotifier {
           'branchIds': member.branchIds,
           'active': member.active,
           'pinSet': member.pinSet,
+          if (member.pinLength != null) 'pinLength': member.pinLength,
           'updatedAt': DateTime.now().toUtc().toIso8601String(),
           'updatedBy': user?.uid ?? '',
           if (isNew) 'createdAt': DateTime.now().toUtc().toIso8601String(),
@@ -2626,6 +2641,8 @@ class AdminStore extends ChangeNotifier {
           'branchIds': current?.branchIds ?? staffBranchIds,
           'active': true,
           'pinSet': current?.pinSet ?? false,
+          if (current?.pinLength != null)
+            'pinLength': current!.pinLength,
           'updatedAt': DateTime.now().toUtc().toIso8601String(),
           'updatedBy': uid,
         },
@@ -2700,7 +2717,38 @@ class AdminStore extends ChangeNotifier {
     }
     _pinFailedAttempts.remove(member.id);
     _pinLockedUntil.remove(member.id);
-    activeOperator = member;
+    // Backfill the exact PIN length for PINs set before lengths
+    // were stored, so the next unlock auto-verifies on the last
+    // digit. Best effort only; never block a correct unlock.
+    if (member.pinLength != pin.trim().length &&
+        kFirebaseConfigured &&
+        !enteredSampleMode) {
+      try {
+        final db = FirebaseFirestore.instance;
+        final batch = db.batch();
+        batch.set(
+          db.collection('staff_pin_credentials').doc(member.id),
+          <String, dynamic>{'pinLength': pin.trim().length},
+          SetOptions(merge: true),
+        );
+        batch.set(
+          db.collection('staff').doc(member.id),
+          <String, dynamic>{'pinLength': pin.trim().length},
+          SetOptions(merge: true),
+        );
+        await batch.commit();
+      } catch (_) {}
+    }
+    activeOperator = StaffMemberView(
+      id: member.id,
+      name: member.name,
+      email: member.email,
+      role: member.role,
+      branchIds: member.branchIds,
+      active: member.active,
+      pinSet: member.pinSet,
+      pinLength: pin.trim().length,
+    );
     operatorLocked = false;
     _terminalUnlockedThisSession = true;
     trustedSessionExpired = false;

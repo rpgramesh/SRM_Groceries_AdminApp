@@ -431,6 +431,7 @@ class StaffMemberView {
     required this.branchIds,
     required this.active,
     this.pinSet = false,
+    this.pinLength,
   });
 
   final String id;
@@ -445,6 +446,13 @@ class StaffMemberView {
   /// Whether a PIN exists. The salted hash itself lives only in
   /// staff_pin_credentials, readable by manager/super_admin.
   final bool pinSet;
+
+  /// Exact PIN length (4-6) when known, so the keypad can verify
+  /// automatically on the last digit with no Continue tap. Only the
+  /// length is stored, never the PIN. Null for PINs set before this
+  /// field existed; it is backfilled after the next successful
+  /// PIN sign-in/unlock, or when the PIN is reset.
+  final int? pinLength;
 
   String get roleLabel => switch (role) {
         'super_admin' => 'Super Admin',
@@ -471,6 +479,11 @@ class StaffMemberView {
       active: map['active'] != false &&
           map['active']?.toString().toLowerCase() != 'false',
       pinSet: map['pinSet'] == true,
+      pinLength: (map['pinLength'] as num?)?.toInt() != null &&
+              (map['pinLength'] as num).toInt() >= 4 &&
+              (map['pinLength'] as num).toInt() <= 6
+          ? (map['pinLength'] as num).toInt()
+          : null,
     );
   }
 }

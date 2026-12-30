@@ -51,13 +51,16 @@ class _AdminSignInPageState extends State<AdminSignInPage> {
   }
 
   Future<void> _pinSignIn(StaffMemberView member) async {
-    final pin = await showPinKeypadDialog(
+    // Auto-login: the keypad verifies by itself on the last PIN
+    // digit. A wrong PIN clears and shows the error in the dialog.
+    await showPinKeypadDialog(
       context,
       title: 'Enter PIN',
-      subtitle: 'Enter ${member.name} 4 to 6 digit PIN.',
+      subtitle: 'Enter ${member.name} PIN. '
+          'It signs in automatically - no Continue needed.',
+      expectedLength: member.pinLength,
+      onVerify: (pin) => widget.store.signInWithPin(member, pin),
     );
-    if (pin == null || !mounted) return;
-    await _run(() => widget.store.signInWithPin(member, pin));
   }
 
   Widget _button({

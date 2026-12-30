@@ -11,11 +11,24 @@ import 'models.dart';
 import 'operations_models.dart';
 import 'store.dart';
 
+/// PIN keypad with automatic verification: when the entered PIN
+/// reaches its exact length it submits by itself - no Continue tap.
+/// [expectedLength] is the staff member's stored PIN length (4-6).
+/// When it is unknown (PIN set before lengths were stored) entry
+/// auto-submits at 6 digits, and Continue remains for a 4-5 digit
+/// PIN; the length is backfilled after that successful sign-in, so
+/// every later entry is fully automatic. In [confirm] (set PIN)
+/// mode the first entry uses Continue (the length is being chosen)
+/// and the confirmation entry auto-submits at the same length.
+/// [onVerify] runs inside the dialog: return an error message to
+/// clear the PIN and show it here, or null on success.
 Future<String?> showPinKeypadDialog(
   BuildContext context, {
   required String title,
   required String subtitle,
   bool confirm = false,
+  int? expectedLength,
+  Future<String?> Function(String pin)? onVerify,
 }) {
   return showDialog<String>(
     context: context,
@@ -23,6 +36,8 @@ Future<String?> showPinKeypadDialog(
       title: title,
       subtitle: subtitle,
       confirm: confirm,
+      expectedLength: expectedLength,
+      onVerify: onVerify,
     ),
   );
 }
@@ -32,11 +47,15 @@ class _PinKeypadDialog extends StatefulWidget {
     required this.title,
     required this.subtitle,
     required this.confirm,
+    required this.expectedLength,
+    required this.onVerify,
   });
 
   final String title;
   final String subtitle;
   final bool confirm;
+  final int? expectedLength;
+  final Future<String?> Function(String pin)? onVerify;
 
   @override
   State<_PinKeypadDialog> createState() => _PinKeypadDialogState();
@@ -47,6 +66,31 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
   String _pin = '';
   String? _firstPin;
   String? _error;
+  bool _checking = false;
+
+  bool get _confirming => widget.confirm && _firstPin != null;
+
+  /// Length at which entry submits automatically, or null while a
+  /// new PIN length is still being chosen (set PIN, first entry).
+  int? get _autoLength {
+    if (_confirming) return _firstPin!.length;
+    if (widget.confirm) return null;
+    final expected = widget.expectedLength;
+    if (expected != null && expected >= 4 && expected <= 6) {
+      return expected;
+    }
+    return 6;
+  }
+
+  bool get _showContinue {
+    if (_checking || _pin.length < 4) return false;
+    if (_confirming) return false;
+    if (widget.confirm) return true;
+    // Exact length known: auto-submit only, a shorter PIN is
+    // certainly wrong and must not waste a lockout attempt.
+    // Length unknown: Continue covers a legacy 4-5 digit PIN.
+    return widget.expectedLength == null && _pin.length < 6;
+  }
 
   @override
   void dispose() {
@@ -55,7 +99,7 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
   }
 
   void _backspace() {
-    if (_pin.isEmpty) return;
+    if (_checking || _pin.isEmpty) return;
     setState(() {
       _pin = _pin.substring(0, _pin.length - 1);
       _error = null;
@@ -106,25 +150,34 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      if (_pin.length >= 4) _submit();
+      // Enter only where Continue would show; with a known exact
+      // length a shorter PIN must not waste a lockout attempt.
+      if (_showContinue) _submit();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
-      Navigator.of(context).pop();
+      if (!_checking) Navigator.of(context).pop();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
 
   void _add(String digit) {
-    if (_pin.length >= 6) return;
+    if (_checking) return;
+    final limit = _autoLength ?? 6;
+    if (_pin.length >= limit) return;
     setState(() {
       _pin += digit;
       _error = null;
     });
+    if (_pin.length >= limit && _autoLength != null) {
+      // Last digit entered: verify automatically, no Continue tap.
+      _submit();
+    }
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_checking) return;
     if (_pin.length < 4) {
       setState(() => _error = 'PIN must be 4 to 6 digits.');
       return;
@@ -145,12 +198,34 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
       });
       return;
     }
+    final verify = widget.onVerify;
+    if (verify == null) {
+      Navigator.of(context).pop(_pin);
+      return;
+    }
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
+    final error = await verify(_pin);
+    if (!mounted) return;
+    if (error != null) {
+      // Wrong PIN: clear the entry and show the error in place so
+      // staff can immediately type the PIN again.
+      setState(() {
+        _checking = false;
+        _pin = '';
+        _error = error;
+      });
+      return;
+    }
     Navigator.of(context).pop(_pin);
   }
 
   @override
   Widget build(BuildContext context) {
-    final confirming = widget.confirm && _firstPin != null;
+    final confirming = _confirming;
+    final dotCount = _autoLength ?? 6;
     return Focus(
       focusNode: _keyboardFocusNode,
       autofocus: true,
@@ -167,7 +242,7 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                for (var i = 0; i < 6; i++)
+                for (var i = 0; i < dotCount; i++)
                   Container(
                     width: 18,
                     height: 18,
@@ -180,6 +255,22 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
                   ),
               ],
             ),
+            if (_checking) ...<Widget>[
+              const SizedBox(height: 10),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 8),
+                  Text('Checking PIN...',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ],
+              ),
+            ],
             if (_error != null) ...<Widget>[
               const SizedBox(height: 8),
               Text(_error!,
@@ -201,9 +292,14 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
                         padding: const EdgeInsets.all(4),
                         child: ExcludeFocus(
                           child: OutlinedButton(
-                          onPressed: () {
+                          onPressed: _checking
+                              ? null
+                              : () {
                             if (key == 'clear') {
-                              setState(() => _pin = '');
+                              setState(() {
+                                _pin = '';
+                                _error = null;
+                              });
                             } else if (key == 'back') {
                               _backspace();
                             } else {
@@ -230,16 +326,18 @@ class _PinKeypadDialogState extends State<_PinKeypadDialog> {
       actions: <Widget>[
         ExcludeFocus(
           child: TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed:
+                _checking ? null : () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
         ),
-        ExcludeFocus(
-          child: FilledButton(
-            onPressed: _pin.length >= 4 ? _submit : null,
-            child: Text(confirming ? 'Confirm PIN' : 'Continue'),
+        if (_showContinue)
+          ExcludeFocus(
+            child: FilledButton(
+              onPressed: _submit,
+              child: const Text('Continue'),
+            ),
           ),
-        ),
       ],
       ),
     );
