@@ -2031,21 +2031,22 @@ class _AdminShellState extends State<AdminShell>
     );
   }
 
-  /// Pickup QR + scan-to-verify panel in Admin order detail.
-  /// Shows the same QR the customer sees, the verified state,
-  /// and the scan box staff use at the counter before completing.
-  Widget _pickupQrPanel(ShopOrder order, {required bool finished}) {
+  /// One compact card merging Pickup & Branch, Customer &
+  /// Substitution and the Pickup QR (QR pinned on the right),
+  /// with the scan-to-verify row at the bottom of the same card.
+  Widget _mergedOrderInfoCard(
+    ShopOrder order, {
+    required String substitution,
+    required bool finished,
+  }) {
     final verified = order.pickupVerified;
-    if (MediaQuery.sizeOf(context).width < 700) {
-      return _pickupQrPanelMobile(order, finished: finished);
-    }
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: verified
-            ? const Color(0xFFEFF8F0)
-            : const Color(0xFFFFFBEB),
+            ? const Color(0xFFEFF6EF)
+            : const Color(0xFFF1EFE7),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: verified
@@ -2053,30 +2054,93 @@ class _AdminShellState extends State<AdminShell>
               : const Color(0xFFE3D5B8),
         ),
       ),
-      child: Wrap(
-        spacing: 14,
-        runSpacing: 10,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: <Widget>[
-          Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFE3D5B8)),
-            ),
-            child: QrImageView(
-              data: order.pickupQrPayload,
-              size: 96,
-              backgroundColor: Colors.white,
-            ),
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 520;
+          final qrSize = narrow ? 84.0 : 104.0;
+          final pickup = _orderInfoSection(
+            title: 'Pickup & Branch',
+            children: <Widget>[
+              Text(
+                '${order.branchName} pickup',
+                style: const TextStyle(
+                  color: kGreen,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              Text(
+                order.pickupTime,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                order.branchAddress,
+                style: const TextStyle(color: kMuted, fontSize: 12),
+              ),
+            ],
+          );
+          final customer = _orderInfoSection(
+            title: 'Customer & Substitution',
+            children: <Widget>[
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text(
+                    order.customerPhone.isEmpty
+                        ? 'Phone not provided'
+                        : order.customerPhone,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFCE4E4),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'Sub: $substitution',
+                      style: const TextStyle(
+                        color: Color(0xFF991B1B),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              _customerContactActions(order),
+            ],
+          );
+          final qrColumn = SizedBox(
+            width: qrSize + 14,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border:
+                        Border.all(color: const Color(0xFFE3D5B8)),
+                  ),
+                  child: QrImageView(
+                    data: order.pickupQrPayload,
+                    size: qrSize,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 5),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
@@ -2084,341 +2148,195 @@ class _AdminShellState extends State<AdminShell>
                       verified
                           ? Icons.verified
                           : Icons.qr_code_scanner,
-                      size: 19,
+                      size: 15,
                       color: verified
                           ? const Color(0xFF166534)
                           : kGreen,
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      verified
-                          ? 'Pickup verified - ${order.pickupCode}'
-                          : 'Pickup QR - scan customer to verify',
-                      style: const TextStyle(
-                        color: kGreen,
-                        fontWeight: FontWeight.w900,
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        verified ? 'Verified' : 'Pickup QR',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: kGreen,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 3),
+                Text(
+                  order.pickupCode,
+                  style: const TextStyle(
+                    color: kGreen,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
                 Text(
                   verified
-                      ? 'Verified by ${order.pickupVerifiedBy ?? 'staff'}'
-                          '${order.pickupVerifiedAt == null ? '' : ' at ${order.pickupVerifiedAt}'}. '
-                          'Customer: ${order.customerName} - '
-                          '${order.customerPhone.isEmpty ? 'no phone' : order.customerPhone}.'
-                      : 'Customer shows this QR on their order page. '
-                          'Scan it (camera or USB) or type '
-                          '${order.pickupCode} to verify '
-                          '${order.customerName} before Complete pickup.',
-                  style: const TextStyle(color: kMuted, fontSize: 12.5),
+                      ? 'by ${order.pickupVerifiedBy ?? 'staff'}'
+                      : 'Scan customer',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      const TextStyle(color: kMuted, fontSize: 11),
                 ),
-                if (!finished) ...<Widget>[
-                  const SizedBox(height: 9),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+              ],
+            ),
+          );
+          final Widget top;
+          if (constraints.maxWidth >= 760) {
+            top = IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Expanded(child: pickup),
+                  const VerticalDivider(
+                    width: 22,
+                    thickness: 1,
+                    color: Color(0xFFDDD8C8),
+                  ),
+                  Expanded(flex: 2, child: customer),
+                  const VerticalDivider(
+                    width: 22,
+                    thickness: 1,
+                    color: Color(0xFFDDD8C8),
+                  ),
+                  qrColumn,
+                ],
+              ),
+            );
+          } else {
+            top = Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      SizedBox(
-                        width: 230,
-                        child: TextField(
-                          controller: pickupScanController,
-                          focusNode: pickupScanFocus,
-                          decoration: const InputDecoration(
-                            labelText: 'Scan QR / type pickup code',
-                            prefixIcon: Icon(Icons.qr_code_scanner,
-                                color: kGreen),
-                            isDense: true,
-                          ),
-                          onSubmitted: (value) {
-                            _handlePickupScan(value, expected: order);
-                            pickupScanController.clear();
-                            pickupScanFocus.requestFocus();
-                          },
+                      pickup,
+                      const Divider(height: 14),
+                      customer,
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                qrColumn,
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              top,
+              if (!finished) ...<Widget>[
+                const Divider(height: 16),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        controller: pickupScanController,
+                        focusNode: pickupScanFocus,
+                        decoration: const InputDecoration(
+                          labelText: 'Scan QR / type pickup code',
+                          prefixIcon: Icon(Icons.qr_code_scanner,
+                              color: kGreen, size: 19),
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 12),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: () {
-                          _handlePickupScan(
-                            pickupScanController.text,
-                            expected: order,
-                          );
+                        onSubmitted: (value) {
+                          _handlePickupScan(value, expected: order);
                           pickupScanController.clear();
                           pickupScanFocus.requestFocus();
                         },
-                        child: const Text('Verify'),
                       ),
-                      if (cameraScannerSupported) ...<Widget>[
-                        const SizedBox(width: 8),
-                        FilledButton.icon(
-                          onPressed: () =>
-                              _openPickupCamera(expected: order),
-                          icon: const Icon(Icons.camera_alt_outlined,
-                              size: 18),
-                          label: const Text('Camera'),
+                    ),
+                    const SizedBox(width: 7),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        minimumSize: Size.zero,
+                        tapTargetSize:
+                            MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () {
+                        _handlePickupScan(
+                          pickupScanController.text,
+                          expected: order,
+                        );
+                        pickupScanController.clear();
+                        pickupScanFocus.requestFocus();
+                      },
+                      child: const Text('Verify'),
+                    ),
+                    if (cameraScannerSupported) ...<Widget>[
+                      const SizedBox(width: 7),
+                      IconButton.filled(
+                        tooltip: 'Camera scan',
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(42, 42),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                         ),
-                      ],
+                        onPressed: () =>
+                            _openPickupCamera(expected: order),
+                        icon: const Icon(
+                            Icons.camera_alt_outlined,
+                            size: 20),
+                      ),
                     ],
-                  ),
-                ],
-                if (pickupScanOrderId == order.id &&
-                    pickupScanMessage != null) ...<Widget>[
-                  const SizedBox(height: 9),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: pickupScanOk
-                          ? const Color(0xFFDDF3E4)
-                          : const Color(0xFFFCE4E4),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          pickupScanOk
-                              ? Icons.check_circle
-                              : Icons.warning_amber,
-                          color: pickupScanOk
-                              ? const Color(0xFF166534)
-                              : const Color(0xFF991B1B),
-                          size: 19,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            pickupScanMessage!,
-                            style: TextStyle(
-                              color: pickupScanOk
-                                  ? const Color(0xFF166534)
-                                  : const Color(0xFF991B1B),
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Mobile-only pickup QR panel. The desktop panel above is unchanged;
-  /// this compact version keeps the scan field, Verify button and camera
-  /// button inside the card on phone widths.
-  Widget _pickupQrPanelMobile(ShopOrder order,
-      {required bool finished}) {
-    final verified = order.pickupVerified;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: verified
-            ? const Color(0xFFEFF8F0)
-            : const Color(0xFFFFFBEB),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: verified
-              ? const Color(0xFFB7DFC0)
-              : const Color(0xFFE3D5B8),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(9),
-                  border:
-                      Border.all(color: const Color(0xFFE3D5B8)),
-                ),
-                child: QrImageView(
-                  data: order.pickupQrPayload,
-                  size: 72,
-                  backgroundColor: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Icon(
-                          verified
-                              ? Icons.verified
-                              : Icons.qr_code_scanner,
-                          size: 18,
-                          color: verified
-                              ? const Color(0xFF166534)
-                              : kGreen,
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            verified
-                                ? 'Pickup verified'
-                                : 'Pickup QR',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kGreen,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      order.pickupCode,
-                      style: const TextStyle(
-                        color: kGreen,
-                        fontSize: 19,
-                        height: 1.05,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      order.customerName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            verified
-                ? 'Verified by ${order.pickupVerifiedBy ?? 'staff'}'
-                    '${order.pickupVerifiedAt == null ? '' : ' at ${order.pickupVerifiedAt}'}.'
-                : 'Scan the customer QR, or type ${order.pickupCode}, '
-                    'before Complete pickup.',
-            style: const TextStyle(
-                color: kMuted, fontSize: 12, height: 1.25),
-          ),
-          if (!finished) ...<Widget>[
-            const SizedBox(height: 9),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: TextField(
-                    controller: pickupScanController,
-                    focusNode: pickupScanFocus,
-                    decoration: const InputDecoration(
-                      labelText: 'Scan / type code',
-                      prefixIcon: Icon(Icons.qr_code_scanner,
-                          color: kGreen, size: 19),
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 12),
-                    ),
-                    onSubmitted: (value) {
-                      _handlePickupScan(value, expected: order);
-                      pickupScanController.clear();
-                      pickupScanFocus.requestFocus();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 7),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 13, vertical: 12),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () {
-                    _handlePickupScan(
-                      pickupScanController.text,
-                      expected: order,
-                    );
-                    pickupScanController.clear();
-                    pickupScanFocus.requestFocus();
-                  },
-                  child: const Text('Verify'),
-                ),
-                if (cameraScannerSupported) ...<Widget>[
-                  const SizedBox(width: 7),
-                  IconButton.filled(
-                    tooltip: 'Camera scan',
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(42, 42),
-                      padding: EdgeInsets.zero,
-                      tapTargetSize:
-                          MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () =>
-                        _openPickupCamera(expected: order),
-                    icon: const Icon(Icons.camera_alt_outlined,
-                        size: 20),
-                  ),
-                ],
               ],
-            ),
-          ],
-          if (pickupScanOrderId == order.id &&
-              pickupScanMessage != null) ...<Widget>[
-            const SizedBox(height: 9),
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: pickupScanOk
-                    ? const Color(0xFFDDF3E4)
-                    : const Color(0xFFFCE4E4),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    pickupScanOk
-                        ? Icons.check_circle
-                        : Icons.warning_amber,
+              if (pickupScanOrderId == order.id &&
+                  pickupScanMessage != null) ...<Widget>[
+                const SizedBox(height: 9),
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
                     color: pickupScanOk
-                        ? const Color(0xFF166534)
-                        : const Color(0xFF991B1B),
-                    size: 18,
+                        ? const Color(0xFFDDF3E4)
+                        : const Color(0xFFFCE4E4),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      pickupScanMessage!,
-                      style: TextStyle(
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        pickupScanOk
+                            ? Icons.check_circle
+                            : Icons.warning_amber,
                         color: pickupScanOk
                             ? const Color(0xFF166534)
                             : const Color(0xFF991B1B),
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
+                        size: 18,
                       ),
-                    ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          pickupScanMessage!,
+                          style: TextStyle(
+                            color: pickupScanOk
+                                ? const Color(0xFF166534)
+                                : const Color(0xFF991B1B),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          ],
-        ],
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -2493,115 +2411,11 @@ class _AdminShellState extends State<AdminShell>
                   style: const TextStyle(color: kMuted),
                 ),
                 const Divider(height: 16),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1EFE7),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final pickup = _orderInfoSection(
-                        title: 'Pickup & Branch',
-                        children: <Widget>[
-                          Text(
-                            '${order.branchName} pickup',
-                            style: const TextStyle(
-                              color: kGreen,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          Text(
-                            order.pickupTime,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            order.branchAddress,
-                            style: const TextStyle(
-                              color: kMuted,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      );
-                      final customer = _orderInfoSection(
-                        title: 'Customer & Substitution',
-                        children: <Widget>[
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: <Widget>[
-                              Text(
-                                order.customerPhone.isEmpty
-                                    ? 'Phone not provided'
-                                    : order.customerPhone,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFCE4E4),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  'Sub: $substitution',
-                                  style: const TextStyle(
-                                    color: Color(0xFF991B1B),
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 7),
-                          _customerContactActions(order),
-                        ],
-                      );
-                      if (mobile || constraints.maxWidth < 420) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            pickup,
-                            const Divider(height: 16),
-                            customer,
-                          ],
-                        );
-                      }
-                      return IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: <Widget>[
-                            Expanded(child: pickup),
-                            const VerticalDivider(
-                              width: 25,
-                              thickness: 1,
-                              color: Color(0xFFDDD8C8),
-                            ),
-                            Expanded(flex: 2, child: customer),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                _mergedOrderInfoCard(
+                  order,
+                  substitution: substitution,
+                  finished: finished,
                 ),
-                const SizedBox(height: 10),
-                _pickupQrPanel(order, finished: finished),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 10,
