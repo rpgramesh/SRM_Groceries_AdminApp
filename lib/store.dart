@@ -2925,6 +2925,29 @@ class AdminStore extends ChangeNotifier {
     );
   }
 
+  /// Record that the customer pickup QR was scanned and verified
+  /// (or a manager override) before completing pickup, so the
+  /// verification survives refresh and other staff can see it.
+  Future<String?> savePickupVerification(
+    ShopOrder order, {
+    String? overrideReason,
+  }) async {
+    order.pickupVerifiedAt = DateTime.now().toIso8601String();
+    order.pickupVerifiedBy = overrideReason == null
+        ? _actor
+        : 'Manager override by $_actor: ${overrideReason.trim()}';
+    notifyListeners();
+    return _write(
+      () => FirebaseFirestore.instance
+          .collection('orders')
+          .doc(order.id)
+          .set(<String, dynamic>{
+        'pickupVerifiedAt': order.pickupVerifiedAt,
+        'pickupVerifiedBy': order.pickupVerifiedBy,
+      }, SetOptions(merge: true)),
+    );
+  }
+
   /// Apply loyalty for an order status change, once only per step:
   /// completed credits earn points (1 per A$1 paid by default);
   /// cancelled restores redeemed points and reverses earned points

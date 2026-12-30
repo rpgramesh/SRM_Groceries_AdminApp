@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -93,6 +94,12 @@ class _AdminShellState extends State<AdminShell>
   String? pickingScanMessage;
   bool pickingScanOk = true;
   String? pickingScanOrderId;
+  final TextEditingController pickupScanController =
+      TextEditingController();
+  final FocusNode pickupScanFocus = FocusNode();
+  String? pickupScanMessage;
+  bool pickupScanOk = true;
+  String? pickupScanOrderId;
   String? _lastPickScanCode;
   DateTime? _lastPickScanAt;
   String branchFilter = 'all';
@@ -1346,10 +1353,295 @@ class _AdminShellState extends State<AdminShell>
     if (mounted) pickingScanFocus.requestFocus();
   }
 
+  void _showPickupScanMessage(
+      String? orderId, String message, bool ok) {
+    setState(() {
+      pickupScanOrderId = orderId;
+      pickupScanMessage = message;
+      pickupScanOk = ok;
+    });
+    if (!ok) HapticFeedback.heavyImpact();
+  }
+
+  /// Verify a customer pickup QR (camera, USB scanner or typed
+  /// pickup code). Payload: KISAAN-ORDER:<orderId>:<token>.
+  /// A correct scan selects that order, records verification on
+  /// the order, and shows the customer details staff must check
+  /// before completing pickup. Wrong order/token warns and
+  /// verifies nothing.
+  String _handlePickupScan(String rawCode, {ShopOrder? expected}) {
+    final code = rawCode.trim();
+    if (code.isEmpty) {
+      const message = 'Scan the customer QR or type the pickup code first.';
+      _showPickupScanMessage(expected?.id, message, false);
+      return message;
+    }
+    ShopOrder? matched;
+    var tokenOk = false;
+    if (code.toUpperCase().startsWith('KISAAN-ORDER:')) {
+      final parts = code.split(':');
+      final scannedId = parts.length > 1 ? parts[1].trim() : '';
+      final secret =
+          parts.length > 2 ? parts.sublist(2).join(':').trim() : '';
+      for (final order in store.orders) {
+        if (order.id == scannedId) matched = order;
+      }
+      if (matched == null) {
+        const message =
+            'Wrong QR: that order was not found. Nothing verified.';
+        _showPickupScanMessage(expected?.id, message, false);
+        return message;
+      }
+      final token = (matched.pickupToken ?? '').trim();
+      tokenOk = secret == (token.isEmpty ? matched.pickupCode : token);
+      if (!tokenOk) {
+        final message =
+            'Wrong QR: token does not match order '
+            '${matched.pickupCode}. Nothing verified.';
+        _showPickupScanMessage(expected?.id, message, false);
+        return message;
+      }
+    } else {
+      // Manual entry: staff type the pickup code the customer
+      // shows (or a USB scanner sends the bare code).
+      final upper = code.toUpperCase();
+      final candidates = store.orders
+          .where((order) =>
+              order.pickupCode.toUpperCase() == upper ||
+              order.id == code)
+          .toList();
+      if (candidates.isEmpty) {
+        final message =
+            'Wrong code: $code does not match any order. '
+            'Nothing verified.';
+        _showPickupScanMessage(expected?.id, message, false);
+        return message;
+      }
+      matched = candidates.first;
+      for (final candidate in candidates) {
+        if (expected != null && candidate.id == expected.id) {
+          matched = candidate;
+        }
+      }
+      tokenOk = true;
+    }
+    final order = matched;
+    setState(() {
+      selectedOrderId = order.id;
+      branchFilter = 'all';
+      orderFilter = order.status == 'completed'
+          ? 'completed'
+          : order.status == 'cancelled'
+              ? 'cancelled'
+              : 'active';
+      orderSearch = '';
+      orderSearchController.clear();
+      mobileOrderDetail = true;
+    });
+    if (order.status == 'completed' || order.status == 'cancelled') {
+      final message =
+          'Order ${order.pickupCode} for ${order.customerName} is '
+          'already ${_orderStatusLabel(order.status).toLowerCase()}. '
+          'Do not hand over again.';
+      _showPickupScanMessage(order.id, message, false);
+      return message;
+    }
+    store.savePickupVerification(order);
+    HapticFeedback.selectionClick();
+    final switched = expected != null && expected.id != order.id
+        ? ' Switched from ${expected.pickupCode} to this order.'
+        : '';
+    final nextStep = order.status == 'ready'
+        ? 'Now tap Complete pickup.'
+        : 'Status is ${_orderStatusLabel(order.status)} - '
+            'complete pickup when it is Ready.';
+    final message =
+        'Verified ${order.pickupCode} - ${order.customerName} - '
+        '${order.customerPhone.isEmpty ? 'no phone' : order.customerPhone} - '
+        '${order.branchName} - ${money(order.total)} - '
+        '${order.itemCount} items. $nextStep$switched';
+    _showPickupScanMessage(order.id, message, true);
+    return message;
+  }
+
+  Future<void> _openPickupCamera({ShopOrder? expected}) async {
+    if (!cameraScannerSupported) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => _PickingCameraSheet(
+        orderCode: expected?.pickupCode ?? 'customer order',
+        title: 'Scan customer pickup QR',
+        subtitle:
+            'Point the camera at the QR on the customer order page. '
+            'The matching order opens and is verified.',
+        onCode: (code) => _handlePickupScan(code, expected: expected),
+      ),
+    );
+    if (mounted) pickupScanFocus.requestFocus();
+  }
+
+  /// Counter entry point: scan/type any customer QR from the
+  /// Orders list; the matching order opens verified.
+  Future<void> _openGlobalPickupScan() async {
+    final controller = TextEditingController();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Scan customer pickup QR'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Scan the QR on the customer order page with the '
+              'camera or USB scanner, or type the pickup code. '
+              'The matching order opens and is verified before '
+              'you complete pickup.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'QR / pickup code (USB scanner)',
+                hintText: 'KF-9525',
+                prefixIcon: Icon(Icons.qr_code_scanner, color: kGreen),
+              ),
+              onSubmitted: (value) =>
+                  Navigator.of(dialogContext).pop(value),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          if (cameraScannerSupported)
+            OutlinedButton.icon(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop('__camera__'),
+              icon: const Icon(Icons.camera_alt_outlined, size: 18),
+              label: const Text('Camera'),
+            ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Verify'),
+          ),
+        ],
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action == '__camera__') {
+      await _openPickupCamera();
+      return;
+    }
+    if (action.trim().isNotEmpty) _handlePickupScan(action);
+  }
+
+  /// Complete-pickup gate: the customer QR must be scanned and
+  /// verified first, or a manager records an override reason
+  /// (e.g. customer phone battery flat, ID checked instead).
+  Future<bool> _ensurePickupVerified(ShopOrder order) async {
+    if (order.pickupVerified) return true;
+    final reasonController = TextEditingController();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.qr_code_scanner,
+            color: kGreen, size: 40),
+        title: const Text('Scan customer QR first'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Before completing ${order.pickupCode}, scan the QR '
+              'on the customer order page to verify the order and '
+              'customer (${order.customerName}, '
+              '${order.customerPhone.isEmpty ? 'no phone' : order.customerPhone}).',
+            ),
+            if (store.isManager) ...<Widget>[
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Manager override reason',
+                  hintText: 'e.g. Phone flat, photo ID checked',
+                ),
+              ),
+            ] else
+              const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: Text(
+                  'If the customer cannot show the QR, ask a '
+                  'manager to override with a reason.',
+                  style: TextStyle(color: kMuted, fontSize: 12.5),
+                ),
+              ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          if (store.isManager)
+            OutlinedButton(
+              onPressed: () {
+                final reason = reasonController.text.trim();
+                if (reason.isEmpty) return;
+                Navigator.of(dialogContext).pop('override:$reason');
+              },
+              child: const Text('Manager override'),
+            ),
+          FilledButton.icon(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop('__scan__'),
+            icon: const Icon(Icons.qr_code_scanner, size: 18),
+            label: const Text('Scan QR'),
+          ),
+        ],
+      ),
+    );
+    if (action == null || !mounted) return false;
+    if (action == '__scan__') {
+      if (cameraScannerSupported) {
+        await _openPickupCamera(expected: order);
+      } else {
+        pickupScanFocus.requestFocus();
+        _showPickupScanMessage(
+          order.id,
+          'Scan the customer QR with the USB scanner in the '
+          'pickup verification box, then tap Complete pickup.',
+          false,
+        );
+      }
+      return false;
+    }
+    if (action.startsWith('override:')) {
+      await store.savePickupVerification(
+        order,
+        overrideReason: action.substring('override:'.length),
+      );
+      return true;
+    }
+    return false;
+  }
+
   /// Ready/Complete gate: every unit scan-picked, or a manager
   /// override with a reason saved on the order.
   Future<void> _advanceOrder(ShopOrder order) async {
     final next = _nextStatus(order.status);
+    if (next == 'completed' &&
+        !await _ensurePickupVerified(order)) {
+      return;
+    }
+    if (!mounted) return;
     final gated = next == 'ready' || next == 'completed';
     if (!gated || _allPicked(order)) {
       await store.setOrderStatus(order, next);
@@ -1612,6 +1904,181 @@ class _AdminShellState extends State<AdminShell>
     );
   }
 
+  /// Pickup QR + scan-to-verify panel in Admin order detail.
+  /// Shows the same QR the customer sees, the verified state,
+  /// and the scan box staff use at the counter before completing.
+  Widget _pickupQrPanel(ShopOrder order, {required bool finished}) {
+    final verified = order.pickupVerified;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: verified
+            ? const Color(0xFFEFF8F0)
+            : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: verified
+              ? const Color(0xFFB7DFC0)
+              : const Color(0xFFE3D5B8),
+        ),
+      ),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE3D5B8)),
+            ),
+            child: QrImageView(
+              data: order.pickupQrPayload,
+              size: 96,
+              backgroundColor: Colors.white,
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      verified
+                          ? Icons.verified
+                          : Icons.qr_code_scanner,
+                      size: 19,
+                      color: verified
+                          ? const Color(0xFF166534)
+                          : kGreen,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      verified
+                          ? 'Pickup verified - ${order.pickupCode}'
+                          : 'Pickup QR - scan customer to verify',
+                      style: const TextStyle(
+                        color: kGreen,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  verified
+                      ? 'Verified by ${order.pickupVerifiedBy ?? 'staff'}'
+                          '${order.pickupVerifiedAt == null ? '' : ' at ${order.pickupVerifiedAt}'}. '
+                          'Customer: ${order.customerName} - '
+                          '${order.customerPhone.isEmpty ? 'no phone' : order.customerPhone}.'
+                      : 'Customer shows this QR on their order page. '
+                          'Scan it (camera or USB) or type '
+                          '${order.pickupCode} to verify '
+                          '${order.customerName} before Complete pickup.',
+                  style: const TextStyle(color: kMuted, fontSize: 12.5),
+                ),
+                if (!finished) ...<Widget>[
+                  const SizedBox(height: 9),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      SizedBox(
+                        width: 230,
+                        child: TextField(
+                          controller: pickupScanController,
+                          focusNode: pickupScanFocus,
+                          decoration: const InputDecoration(
+                            labelText: 'Scan QR / type pickup code',
+                            prefixIcon: Icon(Icons.qr_code_scanner,
+                                color: kGreen),
+                            isDense: true,
+                          ),
+                          onSubmitted: (value) {
+                            _handlePickupScan(value, expected: order);
+                            pickupScanController.clear();
+                            pickupScanFocus.requestFocus();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: () {
+                          _handlePickupScan(
+                            pickupScanController.text,
+                            expected: order,
+                          );
+                          pickupScanController.clear();
+                          pickupScanFocus.requestFocus();
+                        },
+                        child: const Text('Verify'),
+                      ),
+                      if (cameraScannerSupported) ...<Widget>[
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: () =>
+                              _openPickupCamera(expected: order),
+                          icon: const Icon(Icons.camera_alt_outlined,
+                              size: 18),
+                          label: const Text('Camera'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+                if (pickupScanOrderId == order.id &&
+                    pickupScanMessage != null) ...<Widget>[
+                  const SizedBox(height: 9),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: pickupScanOk
+                          ? const Color(0xFFDDF3E4)
+                          : const Color(0xFFFCE4E4),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          pickupScanOk
+                              ? Icons.check_circle
+                              : Icons.warning_amber,
+                          color: pickupScanOk
+                              ? const Color(0xFF166534)
+                              : const Color(0xFF991B1B),
+                          size: 19,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            pickupScanMessage!,
+                            style: TextStyle(
+                              color: pickupScanOk
+                                  ? const Color(0xFF166534)
+                                  : const Color(0xFF991B1B),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _orderDetail(ShopOrder order, {required bool mobile}) {
     final items = _pickingItems(order);
     final picked = _pickedUnits(order);
@@ -1788,6 +2255,8 @@ class _AdminShellState extends State<AdminShell>
                     },
                   ),
                 ),
+                const SizedBox(height: 10),
+                _pickupQrPanel(order, finished: finished),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 10,
@@ -2404,6 +2873,11 @@ class _AdminShellState extends State<AdminShell>
                     ],
                   ),
                   _branchFilterChips(),
+                  FilledButton.icon(
+                    onPressed: _openGlobalPickupScan,
+                    icon: const Icon(Icons.qr_code_scanner, size: 18),
+                    label: const Text('Scan pickup QR'),
+                  ),
                 ],
               ),
             ),
@@ -6028,10 +6502,14 @@ class _PickingCameraSheet extends StatefulWidget {
   const _PickingCameraSheet({
     required this.orderCode,
     required this.onCode,
+    this.title,
+    this.subtitle,
   });
 
   final String orderCode;
   final String Function(String code) onCode;
+  final String? title;
+  final String? subtitle;
 
   @override
   State<_PickingCameraSheet> createState() =>
@@ -6071,7 +6549,8 @@ class _PickingCameraSheetState extends State<_PickingCameraSheet> {
       if (!mounted) return;
       setState(() {
         _message = message;
-        _ok = message.startsWith('Picked');
+        _ok = message.startsWith('Picked') ||
+              message.startsWith('Verified');
       });
       break;
     }
@@ -6086,7 +6565,7 @@ class _PickingCameraSheetState extends State<_PickingCameraSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Text(
-            'Scan to pick - ${widget.orderCode}',
+            widget.title ?? 'Scan to pick - ${widget.orderCode}',
             style: const TextStyle(
               color: kGreen,
               fontSize: 18,
@@ -6094,9 +6573,10 @@ class _PickingCameraSheetState extends State<_PickingCameraSheet> {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Scan each unit once. Wrong items warn and do not count.',
-            style: TextStyle(color: kMuted, fontSize: 12.5),
+          Text(
+            widget.subtitle ??
+                'Scan each unit once. Wrong items warn and do not count.',
+            style: const TextStyle(color: kMuted, fontSize: 12.5),
           ),
           const SizedBox(height: 12),
           ClipRRect(
